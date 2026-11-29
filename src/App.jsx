@@ -3336,7 +3336,9 @@ function App() {
             ...p,
             id: null,
             targetDate: i.targetDate,
-            amount: i.amount,
+            // 화면에 보여준 금액(사이클 단가 합)을 그대로 채운다 — 칩에 적힌 숫자와 달라지면 안 된다.
+            // 저장된 청구(unpaidList)는 안 고친다. 원장이 폼에서 고쳐 저장할 수 있다.
+            amount: cycleAmountFor(s, i.targetDate) ?? i.amount,
             paymentDate: formatDateLocal(new Date()),
         }));
         document.getElementById('payment-form-area')?.scrollIntoView({ behavior: 'smooth' });

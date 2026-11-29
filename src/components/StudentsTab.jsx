@@ -643,7 +643,15 @@ export function StudentsTab({
                                                                             </div>
                                                                             <div className="w-[1px] h-6 bg-red-100 mx-1"></div>
                                                                             <span className="text-xs font-bold text-gray-600">
-                                                                                {formatCurrency(item.amount)}원
+                                                                                {/* 아래 '전체 내역' 줄·합계·정산탭·내역서와 **같은 사이클 단가 합**을 쓴다.
+                                                                                    (저장값은 안 고친다. 사이클 시작일이 아니면 저장값 그대로) */}
+                                                                                {formatCurrency(
+                                                                                    cycleAmountFor?.(
+                                                                                        student,
+                                                                                        item.targetDate
+                                                                                    ) ?? item.amount
+                                                                                )}
+                                                                                원
                                                                             </span>
                                                                             <button
                                                                                 onClick={(e) => {
