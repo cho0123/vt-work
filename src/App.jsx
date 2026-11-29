@@ -98,6 +98,7 @@ import {
     scheduleForDate,
     computeRequirementOf,
     splitByType,
+    weightOf,
 } from './domain/rotation.js';
 import { cycleAmountsOf } from './domain/cycleAmount.js';
 import { reconcileExtraDeposit } from './domain/deposit.js';
@@ -2098,19 +2099,54 @@ function App() {
             return x.vocalType === '30' || x.vocalType === 'half' ? '발30' : '발';
         };
 
+        // ── 결제별로 수업을 묶는 경계 ──────────────────────────────────────
+        // 예전에는 **날짜**로만 잘랐다(`재등록일 <= 날짜 < 다음 재등록일`).
+        // 그래서 **재등록일 당일에 수업이 두 건**이면 둘 다 다음 결제로 넘어갔다.
+        // ⚠️ 백대현 10/10: `18:30 하프` 는 앞 사이클의 4회째 **반쪽**(회차 R2)이고
+        //    `19:00 마스터` 가 새 사이클의 1회째(R3)다. 날짜로 자르면 반쪽까지 다음 결제로 갔다.
+        // → 경계를 **회차 계산(rotation.js)이 새 사이클을 시작했다고 보는 그 수업**으로 잡는다.
+        //    회차를 새로 계산하지 않고 `getRotationInfo` 결과를 그대로 쓴다.
+        const rotBuffer = rotationBufferDate(student.firstDate, formatDateLocal);
+        const rotList = lessons.filter((x) => x.date >= rotBuffer);
+        const cycleIdx = new Map();
+        rotList.forEach((x) => cycleIdx.set(x.id, getRotationInfo(rotList, x.id, student).index));
+
+        // 각 결제의 '첫 수업' 위치(배열 순서). 그 날 새 사이클이 시작되는 수업이 있으면 그것,
+        // 없으면 예전처럼 '그 날짜 이후 첫 수업'.
+        const startPos = merged.map((c) => {
+            for (let i = 0; i < lessons.length; i++) {
+                if (lessons[i].date !== c.targetDate) continue;
+                const cur = cycleIdx.get(lessons[i].id);
+                if (cur === undefined) continue;
+                const prev = i > 0 ? cycleIdx.get(lessons[i - 1].id) : undefined;
+                if (prev === undefined || cur > prev) return i; // 여기서 새 사이클이 시작된다
+            }
+            return lessons.findIndex((x) => x.date >= c.targetDate);
+        });
+
         const cycles = merged.map((c, i) => {
-            const next = merged[i + 1];
             const req = computeRequirementOf(scheduleForDate(student, c.targetDate));
             const cls =
                 [req.reqM > 0 ? `마${req.reqM}` : null, req.reqV > 0 ? `발${req.reqV}` : null]
                     .filter(Boolean)
                     .join('+') || '-';
+            const from = startPos[i];
+            // 다음 결제의 첫 수업 전까지. 수업이 없는 결제는 건너뛰고 그 다음을 본다.
+            let to = lessons.length;
+            for (let j = i + 1; j < startPos.length; j += 1) {
+                if (startPos[j] >= 0) {
+                    to = Math.max(from, startPos[j]);
+                    break;
+                }
+            }
+            const mine = from < 0 ? [] : lessons.slice(from, to);
             return {
                 ...c,
                 cls,
-                lessons: lessons
-                    .filter((x) => x.date >= c.targetDate && (!next || x.date < next.targetDate))
-                    .map((x) => ({ date: x.date, type: typeOf(x), absent: x.status === 'absent' })),
+                // 횟수는 **하프를 0.5 로 센 가중치 합**이다(회차 계산·팝업 사이클 표시와 같은 기준).
+                // 마4+발4 짜리 사이클이면 하프가 섞여도 8 로 떨어진다.
+                count: Math.round(mine.reduce((a, x) => a + weightOf(x, typeOf(x) === '마'), 0) * 10) / 10,
+                lessons: mine.map((x) => ({ date: x.date, type: typeOf(x), absent: x.status === 'absent' })),
             };
         });
 

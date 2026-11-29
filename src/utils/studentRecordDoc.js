@@ -41,7 +41,7 @@ function buildHtml(p) {
                     .map((l) => `${esc(l.date.slice(5))}(${esc(l.type)}${l.absent ? '결' : ''})`)
                     .join(' ') || '-';
             return `
-    <div class="cyc"><span class="head">■ ${esc(c.targetDate)} · ${esc(c.cls)} · ${money(c.amount)} / ${tailOf(c)}</span> <span class="les">(${(c.lessons || []).length}회) ${lessons}</span></div>`;
+    <div class="cyc"><span class="head">■ ${esc(c.targetDate)} · ${esc(c.cls)} · ${money(c.amount)} / ${tailOf(c)}</span> <span class="les">(${c.count ?? (c.lessons || []).length}회) ${lessons}</span></div>`;
         })
         .join('');
 
