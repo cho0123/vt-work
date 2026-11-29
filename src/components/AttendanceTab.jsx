@@ -21,7 +21,12 @@ import {
     getMonthWeeksForView,
     shiftMonth,
 } from '../utils/date.js';
-import { formatCurrency, calculateBilledAmount, vocalRateFactorFor } from '../utils/money.js';
+import {
+    formatCurrency,
+    calculateBilledAmount,
+    vocalRateFactorFor,
+    masterRateFactor,
+} from '../utils/money.js';
 import { getBadgeStyle } from '../utils/badgeStyle.js';
 import { downloadSettlementDoc, printSettlementPdf } from '../utils/settlementDoc.js';
 
@@ -390,11 +395,12 @@ export function AttendanceTab({
                                                         );
                                                     });
 
-                                                    const cntM = monthScheds.filter(
+                                                    const masterScheds = monthScheds.filter(
                                                         (s) =>
                                                             (s.gridType === 'master' || !s.gridType) &&
                                                             s.category !== '상담'
-                                                    ).length;
+                                                    );
+                                                    const cntM = masterScheds.length;
                                                     const vocalScheds = monthScheds.filter(
                                                         (s) => s.gridType === 'vocal'
                                                     );
@@ -414,10 +420,16 @@ export function AttendanceTab({
                                                     // 수업마다 자기 종류대로 단가를 매긴다.
                                                     // 종류가 적혀 있지 않은 옛 수업은 학생 계획으로 추정한다.
                                                     const totalAmount = calculateBilledAmount(
-                                                        cntM,
+                                                        masterScheds,
                                                         vocalScheds,
                                                         student
                                                     );
+
+                                                    // 표시용: 마스터도 정가(60분)와 반값(30분)을 나눈다
+                                                    const cntM_Full = masterScheds.filter(
+                                                        (s) => masterRateFactor(s.masterType) === 1
+                                                    ).length;
+                                                    const cntM_Half = cntM - cntM_Full;
 
                                                     // 표시용: 정가 수업과 반값 수업(30분·half)을 나눠 보여준다
                                                     const cntV_Full = vocalScheds.filter(
@@ -428,13 +440,22 @@ export function AttendanceTab({
                                                     return (
                                                         <div className="mt-1.5 flex flex-col items-start gap-1 p-2 bg-blue-50/80 rounded-lg border border-blue-100 shadow-sm w-full">
                                                             <div className="flex flex-wrap gap-x-2 text-[10px] text-gray-500 font-medium">
-                                                                {cntM > 0 && (
+                                                                {cntM_Full > 0 && (
                                                                     <span className="whitespace-nowrap">
                                                                         M
                                                                         <span className="text-gray-400">
                                                                             ({formatCurrency(rateM)})
                                                                         </span>
-                                                                        ×{cntM}
+                                                                        ×{cntM_Full}
+                                                                    </span>
+                                                                )}
+                                                                {cntM_Half > 0 && (
+                                                                    <span className="whitespace-nowrap">
+                                                                        M30
+                                                                        <span className="text-gray-400">
+                                                                            ({formatCurrency(rateM * 0.5)})
+                                                                        </span>
+                                                                        ×{cntM_Half}
                                                                     </span>
                                                                 )}
                                                                 {cntV_Full > 0 && (
@@ -484,19 +505,28 @@ export function AttendanceTab({
                                                                                 const isM =
                                                                                     s.gridType === 'master' || !s.gridType;
                                                                                 const type = isM
-                                                                                    ? '마스터'
+                                                                                    ? masterRateFactor(s.masterType) === 1
+                                                                                        ? '마스터'
+                                                                                        : '마스터(30)'
                                                                                     : vocalRateFactorFor(s, student) === 1
                                                                                       ? '보컬'
                                                                                       : '보컬(30)';
                                                                                 return { date: s.date, type };
                                                                             });
                                                                         const breakdown = [];
-                                                                        if (cntM > 0)
+                                                                        if (cntM_Full > 0)
                                                                             breakdown.push({
                                                                                 label: '마스터',
                                                                                 unit: rateM,
-                                                                                count: cntM,
-                                                                                amount: rateM * cntM,
+                                                                                count: cntM_Full,
+                                                                                amount: rateM * cntM_Full,
+                                                                            });
+                                                                        if (cntM_Half > 0)
+                                                                            breakdown.push({
+                                                                                label: '마스터(30)',
+                                                                                unit: Math.round(rateM * 0.5),
+                                                                                count: cntM_Half,
+                                                                                amount: Math.round(rateM * 0.5) * cntM_Half,
                                                                             });
                                                                         if (cntV_Full > 0)
                                                                             breakdown.push({

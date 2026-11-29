@@ -72,7 +72,7 @@ import {
     shiftMonth,
 } from './utils/date.js';
 import { compressImage } from './utils/image.js';
-import { calculateTotalAmount, formatCurrency, vocalRateFactorFor } from './utils/money.js';
+import { calculateTotalAmount, formatCurrency, lessonAmount, masterRateFactor } from './utils/money.js';
 import { getBadgeStyle } from './utils/badgeStyle.js';
 import { MemoInput } from './components/MemoInput.jsx';
 import { LoginScreen } from './components/LoginScreen.jsx';
@@ -977,7 +977,7 @@ function App() {
      *
      * 기준일: 이번 달을 보면 오늘, 지난 달을 보면 그 달 말일(미래 달도 말일).
      * 금액 규칙은 스케쥴탭 주간 요약(weeklySummary)과 **같은 한 벌**이다 —
-     *   마스터는 30분이어도 정가, 보컬은 30분·하프가 반값(vocalRateFactorFor),
+     *   단가는 `utils/money.js` 의 `lessonAmount` 한 곳(마스터 30분·보컬 30분·하프 반값),
      *   아티스트 학생은 회당 결제가 아니라 누적이라 **금액에서 빼고 횟수만** 센다.
      * 데이터는 세션에 이미 올라와 있는 전체 스케쥴(attSchedules) + students — 추가 조회 0회.
      */
@@ -1005,10 +1005,10 @@ function App() {
             }
             if (isMaster) {
                 mCount++;
-                mAmount += Number(st.rates?.master || 0);
+                mAmount += lessonAmount(sc, st, true);
             } else {
                 vCount++;
-                vAmount += Number(st.rates?.vocal || 0) * vocalRateFactorFor(sc, st);
+                vAmount += lessonAmount(sc, st, false);
             }
         }
         return { mAmount, mCount, mArtist, vAmount, vCount, vArtist, until };
@@ -2043,10 +2043,10 @@ function App() {
             }
             if (isMaster) {
                 mCount++;
-                mAmount += Number(st.rates?.master || 0);
+                mAmount += lessonAmount(sc, st, true);
             } else {
                 vCount++;
-                vAmount += Number(st.rates?.vocal || 0) * vocalRateFactorFor(sc, st);
+                vAmount += lessonAmount(sc, st, false);
             }
         }
         return { mAmount, mCount, mArtist, vAmount, vCount, vArtist };
@@ -2093,9 +2093,10 @@ function App() {
             )
             .sort((a, b) => `${a.date}${a.time || ''}`.localeCompare(`${b.date}${b.time || ''}`));
 
+        const isMasterLesson = (x) => x.gridType === 'master' || !x.gridType;
         const typeOf = (x) => {
-            if (x.gridType === 'master' || !x.gridType) return '마';
-            // 하프(반쪽)도 30분으로 묶어 표기한다(원장 요청).
+            // 반값(30분·하프)은 마스터·보컬 모두 '30' 을 붙여 표기한다.
+            if (isMasterLesson(x)) return masterRateFactor(x.masterType) === 1 ? '마' : '마30';
             return x.vocalType === '30' || x.vocalType === 'half' ? '발30' : '발';
         };
 
@@ -2145,7 +2146,7 @@ function App() {
                 cls,
                 // 횟수는 **하프를 0.5 로 센 가중치 합**이다(회차 계산·팝업 사이클 표시와 같은 기준).
                 // 마4+발4 짜리 사이클이면 하프가 섞여도 8 로 떨어진다.
-                count: Math.round(mine.reduce((a, x) => a + weightOf(x, typeOf(x) === '마'), 0) * 10) / 10,
+                count: Math.round(mine.reduce((a, x) => a + weightOf(x, isMasterLesson(x)), 0) * 10) / 10,
                 lessons: mine.map((x) => ({ date: x.date, type: typeOf(x), absent: x.status === 'absent' })),
             };
         });

@@ -64,13 +64,14 @@ for (const s of students) {
         if (monthScheds.length === 0) continue;
         checked++;
 
-        const cntM = monthScheds.filter(
+        const masterScheds = monthScheds.filter(
             (x) => (x.gridType === 'master' || !x.gridType) && x.category !== '상담'
-        ).length;
+        );
+        const cntM = masterScheds.length;
         const vocalScheds = monthScheds.filter((x) => x.gridType === 'vocal');
 
         const before = legacyBilled(s, monthScheds);
-        const after = calculateBilledAmount(cntM, vocalScheds, s);
+        const after = calculateBilledAmount(masterScheds, vocalScheds, s);
 
         if (before !== after) {
             diff++;

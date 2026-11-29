@@ -4,21 +4,19 @@
 // 사이클 도중에 수업 종류가 바뀌면(마스터 → 보컬) 계획과 실제가 어긋나 금액이 틀어진다.
 // 이제는 **그 사이클에 실제로 들어간 수업의 단가 합**으로 낸다.
 //
-// 단가 규칙은 utils/money.js 그대로다 — 마스터는 30분도 정가, 보컬은 30분·하프가 반값.
+// 단가 규칙은 utils/money.js 한 곳(`lessonAmount`) 그대로다 — 마스터 30분·보컬 30분·하프가 반값.
 // 사이클 묶기(어느 수업이 몇 번째 사이클인지)는 domain/rotation.js 그대로 쓴다.
 //
 // ⚠️ 순수 함수다. DB·화면을 모르며, 넘겨준 목록만 본다.
 
-import { vocalRateFactor, vocalRateFactorFor, calculateTotalAmount } from '../utils/money.js';
+import { vocalRateFactor, lessonAmount, calculateTotalAmount } from '../utils/money.js';
 import {
     getRotationInfo, computeRequirementOf, scheduleForDate, sortByDateTime, isMasterSched, weightOf,
 } from './rotation.js';
 
-/** 수업 한 건의 단가. */
+/** 수업 한 건의 단가. 규칙은 utils/money.js 한 곳에 있다. */
 export function lessonAmountOf(lesson, student) {
-    const rateM = Number(student?.rates?.master || 0);
-    const rateV = Number(student?.rates?.vocal || 0);
-    return isMasterSched(lesson) ? rateM : rateV * vocalRateFactorFor(lesson, student);
+    return lessonAmount(lesson, student, isMasterSched(lesson));
 }
 
 /**
@@ -38,6 +36,7 @@ export function planUnitsAt(student, dateStr) {
     (plan || []).forEach((w) => {
         planV += Number(w.vocal || 0) * rateV + Number(w.vocal30 || 0) * rateV * vocalRateFactor('30');
     });
+    // 계획(4주 표)에는 마스터 30분 칸이 없다 → 아직 안 잡힌 마스터 1회분은 정가 그대로다.
     return {
         reqM,
         reqV,
