@@ -1772,62 +1772,42 @@ function App() {
                 const frac = (v) => round1(((v % 1) + 1) % 1);
 
                 // ── 부족분 계산 ────────────────────────────────────────────────
-                // 기본은 예전과 같다: `그 주 쿼터 − 그 주에 잡힌 양`.
-                // 여기에 **사이클 안에서 지난주까지 남은 반쪽(0.5)** 만 이월해 더한다.
+                // **그 주 부족분 = 그 주 쿼터 − 그 주에 잡힌 양 + 이월 반쪽(0 또는 0.5)**
+                //   부족분 1.5 → 정규 이름 1개 + `(30분)` 1개
+                //   부족분 1   → 정규 이름 1개
+                //   부족분 0.5 → `(30분)` 1개
                 //
-                // ⚠️ 왜 이월이 필요한가: **하프의 짝은 같은 주에 있으란 법이 없다**
-                //    (도메인 규칙 — 하프 2개 = 1회, 시점 무관. 회차 계산도 주가 아니라 누적 가중치로 센다).
-                //    지난주에 앞의 반을 하고 이번 주에 남은 반을 잡으면, 그 주만 보면
-                //    `쿼터 1 − 0.5 = 0.5` 라 **정규 1회 자리가 아예 안 생겼다**(백대현 11/30 주:
-                //    11/28 하프 + 12/05 하프 = 1회인데 그 주 보컬 1회가 목록에서 사라졌다).
-                //    지난주까지의 부족분 0.5 를 더하면 `0.5 + 0.5 = 1` → 정규 자리가 하나 뜬다.
+                // ⚠️ 이월하는 것은 **짝이 없는 하프 반쪽뿐**이다. 하프의 짝은 같은 주에 있으란
+                //    법이 없고(도메인 규칙: 하프 2개 = 1회, 시점 무관 — 회차 계산 `rotation.js` 도
+                //    주가 아니라 누적 가중치로 이어 센다), **사이클 경계에서도 사라지지 않는다.**
+                //    예전에는 이월도 `(30분)` 판정도 그 사이클(4주) 안에서만 봐서, 사이클 마지막 주에
+                //    남은 반쪽이 다음 사이클 첫 주에서 통째로 버려졌다(백대현: 11/28 하프의 짝인
+                //    12/05 하프를 지웠는데 12/07 주 목록에 `(30분)` 이 안 떴다).
                 //
-                // ⚠️ **이월은 반쪽(0.5)만** 한다. 지난주에 통째로 안 잡은 1회분까지 끌고 오면
-                //    '지난주에 덜 잡은 몫' 이 이번 주 목록에 다시 떠서(운영 백업 실측 2,835건)
-                //    매주 목록이 달라진다. 그 판단은 이 목록의 일이 아니다.
+                // ⚠️ **지난주에 통째로 안 잡은 1회분은 이월하지 않는다.** 그래서 '소수점'만 쓴다.
+                //    쿼터는 정수라 소수점은 하프(0.5)·마스터30(0.5)에서만 생긴다. 통째 이월로 바꾸면
+                //    '지난주에 덜 잡은 몫' 이 매주 다시 떠서 운영 실측 2,835건이 달라진다(2026-11-23).
                 //
-                // firstDate 가 없는 학생은 사이클을 구할 수 없어 **예전과 똑같이 그 주만** 본다.
-                let carry = 0;
-                if (student.firstDate) {
-                    const effectiveFirstDate = getStartOfWeek(student.firstDate);
-                    const diffDays = Math.floor((new Date(weekStart) - new Date(effectiveFirstDate)) / 86400000);
-                    const weeksFromFirst = Math.floor(Math.max(0, diffDays) / 7);
-                    const weekInCycle = weeksFromFirst % 4; // 0~3
-                    const cycleStartDate = new Date(effectiveFirstDate);
-                    cycleStartDate.setDate(cycleStartDate.getDate() + Math.floor(weeksFromFirst / 4) * 28);
-                    const cycleStartStr = formatDateLocal(cycleStartDate);
-
-                    // 사이클 1주차 ~ 지난주의 필요량
-                    let prevQuota = 0;
-                    for (let i = 0; i < weekInCycle; i++) {
-                        const w = (student.schedule || [])[i];
-                        if (!w) continue;
-                        prevQuota +=
-                            gridType === 'master'
-                                ? Number(w.master || 0)
-                                : Math.floor(Number(w.vocal || 0) + Number(w.vocal30 || 0));
-                    }
-
-                    // 사이클 1주차 ~ 지난주에 잡힌 양 (하프 0.5 · 마스터30 0.5)
-                    let prevBooked = 0;
-                    const seen = new Set();
-                    [...historySchedules, ...schedules].forEach((s) => {
-                        if (!s.id || seen.has(s.id)) return;
-                        seen.add(s.id);
-                        if (s.studentId !== student.id) return;
-                        if ((s.gridType || 'master') !== gridType) return;
-                        if (s.date < cycleStartStr || s.date >= weekStartStr) return;
-                        if (editingItemId && s.id === editingItemId) return;
-                        if (s.memo && (s.memo.includes('보강') || s.memo.includes('추가'))) return;
-                        prevBooked +=
-                            gridType === 'master' ? (s.masterType === '30' ? 0.5 : 1) : s.vocalType === 'half' ? 0.5 : 1;
-                    });
-
-                    carry = frac(round1(prevQuota - prevBooked)); // 0 또는 0.5
-                }
+                // 지난주까지 잡힌 양은 **전체 스케쥴(`attSchedules`, 세션당 1회 구독)** 에서 센다 —
+                // 추가 조회 0회. 아직 안 받았을 때를 대비해 주변 구독도 함께 본다(문서 번호로 중복 제거).
+                let prevBooked = 0;
+                const seenPrev = new Set();
+                [...attSchedules, ...historySchedules, ...schedules].forEach((s) => {
+                    if (!s.id || seenPrev.has(s.id)) return;
+                    seenPrev.add(s.id);
+                    if (s.studentId !== student.id) return;
+                    if ((s.gridType || 'master') !== gridType) return;
+                    if (s.date >= weekStartStr) return;
+                    if (editingItemId && s.id === editingItemId) return;
+                    if (s.memo && (s.memo.includes('보강') || s.memo.includes('추가'))) return;
+                    prevBooked +=
+                        gridType === 'master' ? (s.masterType === '30' ? 0.5 : 1) : s.vocalType === 'half' ? 0.5 : 1;
+                });
+                // 쿼터는 정수라 `소수점(쿼터 − 잡힌 양)` 은 결국 잡힌 양의 소수점이다.
+                const carry = frac(round1(prevBooked));
                 const shortage = round1(weekQuota - usage.value + carry);
 
-                // 1) 정규 1회 자리 — 부족분이 1 이상일 때. **그 주 쿼터만큼만** 띄운다
+                // 1) 정규 1회 자리 — **그 주 쿼터만큼만** 띄운다
                 //    (지난 주에 못 채운 몫까지 한 주에 몰아서 띄우지 않는다).
                 const fullSlots = Math.max(0, Math.min(Math.floor(shortage), weekQuota));
                 for (let i = 1; i <= fullSlots; i++) {
@@ -1836,55 +1816,9 @@ function App() {
                     options.push({ id: student.id, name: displayName, originalName: student.name });
                 }
 
-                // 3) 사이클 전체 기준 하프 짝 자리 — **예전 코드 그대로**(판단 기준·결과 불변).
-                //    정규 자리는 위에서 정했고, 여기서는 `(30분)` 만 본다.
-                if (student.firstDate) {
-                    const effFirst = getStartOfWeek(student.firstDate);
-                    const dDays = Math.floor((new Date(weekStart) - new Date(effFirst)) / 86400000);
-                    const cIndex = Math.floor(Math.floor(Math.max(0, dDays) / 7) / 4);
-                    const cStart = new Date(effFirst);
-                    cStart.setDate(cStart.getDate() + cIndex * 4 * 7);
-                    const cEnd = new Date(cStart);
-                    cEnd.setDate(cEnd.getDate() + 27);
-                    const cStartStr = formatDateLocal(cStart);
-                    const cEndStr = formatDateLocal(cEnd);
-
-                    let cycleQuota = 0;
-                    (student.schedule || []).forEach((w) => {
-                        cycleQuota +=
-                            gridType === 'master'
-                                ? Number(w.master || 0)
-                                : Number(w.vocal || 0) + Number(w.vocal30 || 0);
-                    });
-
-                    let cycleUsage = 0;
-                    [...historySchedules, ...schedules]
-                        .filter(
-                            (s) =>
-                                s.studentId === student.id &&
-                                (s.gridType || 'master') === gridType &&
-                                s.date >= cStartStr &&
-                                s.date <= cEndStr
-                        )
-                        .forEach((s) => {
-                            if (s.memo && (s.memo.includes('보강') || s.memo.includes('추가'))) return;
-                            cycleUsage +=
-                                gridType === 'master' ? (s.masterType === '30' ? 0.5 : 1) : s.vocalType === 'half' ? 0.5 : 1;
-                        });
-
-                    const remaining = round1(cycleQuota - cycleUsage);
-                    if (frac(cycleUsage) === 0.5 || (remaining > 0 && frac(remaining) === 0.5)) {
-                        const halfName = `${student.name} (30분)`;
-                        if (!options.some((o) => o.name === halfName)) {
-                            options.push({ id: student.id, name: halfName, originalName: student.name });
-                        }
-                    }
-                }
-
-                // 2) 하프 짝 자리 `(30분)` — **예전 규칙 그대로 둔다**(이번 작업 범위 밖).
-                //    firstDate 가 없는 학생만 그 주 사용량으로 판단하고(아래),
-                //    나머지는 사이클 전체를 보는 블록이 판단한다(그 다음 블록).
-                if (frac(usage.value) === 0.5 && weekQuota > 0 && !student.firstDate) {
+                // 2) 하프 짝 자리 `(30분)` — 부족분의 소수점이 0.5 일 때.
+                //    쿼터를 넘겨 잡아 부족분이 음수여도 반쪽이 떠 있으면 띄운다(예전 규칙 그대로).
+                if (frac(shortage) === 0.5) {
                     const halfName = `${student.name} (30분)`;
                     if (!options.some((o) => o.name === halfName)) {
                         options.push({ id: student.id, name: halfName, originalName: student.name });
