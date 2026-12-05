@@ -664,6 +664,15 @@ export function ScheduleTab({
                                                             ) : (
                                                                 <>
                                                                     {nameOf(item) || item.category}
+                                                                    {/* 무료 진행(차감 없음) — 일반 추가수업과 구분 */}
+                                                                    {item.isFreeExtra && (
+                                                                        <span
+                                                                            className="ml-1 rounded bg-emerald-100 px-1 text-[9px] font-bold text-emerald-700"
+                                                                            title="무료 진행 — 수강 횟수에서 차감되지 않습니다"
+                                                                        >
+                                                                            무료
+                                                                        </span>
+                                                                    )}
                                                                     {item.isVocalProgress && (
                                                                         <span
                                                                             className={`${item.vocalType === '30' ? 'text-green-600' : 'text-pink-600'} ml-1 font-extrabold`}

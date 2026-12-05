@@ -21,7 +21,8 @@
     "verify-deposit": "node scripts/verify-deposit.js",
     "verify-cycle-amount": "node scripts/verify-cycle-amount.js",
     "verify-badge": "node scripts/verify-badge.js",
-    "verify-artist-settlement": "node scripts/verify-artist-settlement.js"
+    "verify-artist-settlement": "node scripts/verify-artist-settlement.js",
+    "verify-free-extra": "node scripts/verify-free-extra.js"
   },
   "dependencies": {
     "firebase": "^12.6.0",

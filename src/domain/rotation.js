@@ -16,6 +16,8 @@
 // (그 사본은 필요한 Firestore 복합 색인이 없어 한 번도 성공한 적이 없었고,
 //  사용자 결정에 따라 제거했다.)
 
+import { isFreeExtra } from './freeExtra.js';
+
 const CONSULT_CATEGORY = '상담';
 
 /** 4주 설정 배열에서 사이클당 필요 횟수를 합산한다. vocal30 은 vocal 쪽에 포함. */
@@ -179,6 +181,10 @@ export function splitByType(scheds, { excludeConsult = false } = {}) {
     const mScheds = [];
     const vScheds = [];
     for (const s of scheds) {
+        // 무료 진행(차감 없음) 수업은 회차·사이클·재등록·사이클 금액 어디에도 넣지 않는다.
+        // 여기 한 곳에서 빼면 getRotationInfo / findRotationStarts / cycleCells /
+        // cycleAmountsOf 가 모두 같은 기준이 된다. (필드 없는 기존 일정은 영향 없음)
+        if (isFreeExtra(s)) continue;
         if (isMasterSched(s, excludeConsult)) {
             mScheds.push({ ...s, _weight: weightOf(s, true) });
         } else if (isVocalSched(s)) {

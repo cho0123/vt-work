@@ -16,6 +16,7 @@ import {
     hasScheduleTimeline,
     assignCyclesTimeline,
 } from '../domain/rotation.js';
+import { isFreeExtra } from '../domain/freeExtra.js';
 
 /**
  * 스케쥴 팝업 상단에 뜨는 학생 요약 박스.
@@ -130,6 +131,9 @@ export function StudentRotationInfo({ student, slotDate, slotId, onNameClick }) 
     // 시간순으로 세워야 한다. 클릭한 수업은 아직 예정(pending)일 수 있으므로
     // 완료 목록에 없으면 여기서 합쳐 넣는다.
     const clicked = slotId ? scheds.find((s) => s.id === slotId) : null;
+    // 무료 진행(차감 없음)은 회차 칸에 들어가지 않는다 — 어느 칸도 '이 수업' 으로 표시되지 않으므로
+    // 헷갈리지 않게 한 줄로 알려준다. (아래 칸은 그 학생의 지금 사이클 상태를 그대로 보여준다)
+    const clickedFree = !!clicked && isFreeExtra(clicked);
     const doneBase = scheds.filter((s) => s.status === 'completed' || s.status === 'absent');
     const withClicked = clicked && !doneBase.some((s) => s.id === clicked.id) ? [...doneBase, clicked] : doneBase;
     const timeline = sortByDateTime(withClicked);
@@ -174,6 +178,11 @@ export function StudentRotationInfo({ student, slotDate, slotId, onNameClick }) 
             </div>
 
             <div className="mt-2 flex flex-col gap-1.5">
+                {clickedFree && (
+                    <div className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-100">
+                        무료 진행 수업 — 수강 횟수·사이클에서 빠집니다 (아래는 현재 사이클 상태)
+                    </div>
+                )}
                 {masterCycle && <CycleRow label="마스터" cycle={masterCycle} />}
                 {vocalCycle && <CycleRow label="보컬" cycle={vocalCycle} />}
             </div>

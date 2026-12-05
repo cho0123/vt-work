@@ -23,6 +23,7 @@ import { db } from '../firebase';
 import { MemoInput } from './MemoInput.jsx';
 import { formatDateLocal } from '../utils/date.js';
 import { formatCurrency } from '../utils/money.js';
+import { isFreeExtra } from '../domain/freeExtra.js';
 import { expenseDefaults } from '../constants/expenses.js';
 
 /**
@@ -698,10 +699,22 @@ export function SettlementTab({
                                 )
                                 .sort((a, b) => a.date.localeCompare(b.date));
 
+                            // ⚠️ 무료 진행(학생 차감 없음)도 **노임은 그대로 지급**한다 — 금액 규칙 불변.
                             const totalVocalWage = vocalCompletedEvents.reduce((acc, curr) => {
                                 const cost = curr.vocalType === '30' ? 15000 : 30000;
                                 return acc + cost;
                             }, 0);
+
+                            // 지출 메모에 무료 건을 구분해 남긴다 ('무료 추가수업(학생명)').
+                            const freeEvents = vocalCompletedEvents.filter((ev) => isFreeExtra(ev));
+                            const freeNames = [...new Set(freeEvents.map((ev) => ev.studentName || '이름없음'))];
+                            const freeNote = freeEvents.length
+                                ? ` · 무료 추가수업 ${freeEvents.length}건(${
+                                      freeNames.length > 3
+                                          ? `${freeNames.slice(0, 3).join(', ')} 외 ${freeNames.length - 3}명`
+                                          : freeNames.join(', ')
+                                  })`
+                                : '';
 
                             const existingWageExpense = expenses.find(
                                 (e) => e.category === '임금' && e.isVocalWage && e.targetMonth === currentMonthPrefix
@@ -721,6 +734,11 @@ export function SettlementTab({
                                     <div className="text-xs text-gray-500 mb-2">
                                         {currentDate.getMonth() + 1}월 보컬추가 : {formatCurrency(totalVocalWage)}원
                                         (1H: 30,000 / 30m: 15,000)
+                                        {freeEvents.length > 0 && (
+                                            <span className="ml-1 font-bold text-emerald-700">
+                                                · 무료 {freeEvents.length}건 포함(노임은 지급)
+                                            </span>
+                                        )}
                                     </div>
 
                                     <div className="bg-white rounded-lg border border-gray-200 mb-3 max-h-32 overflow-y-auto">
@@ -740,6 +758,14 @@ export function SettlementTab({
                                                             <td className="font-bold text-gray-700">
                                                                 {ev.studentName} (
                                                                 {ev.vocalType === '30' ? '30분' : '1시간'})
+                                                                {isFreeExtra(ev) && (
+                                                                    <span
+                                                                        className="ml-1 rounded bg-emerald-100 px-1 text-[10px] font-bold text-emerald-700"
+                                                                        title="무료 진행 — 학생 차감 없음 (노임은 지급)"
+                                                                    >
+                                                                        무료
+                                                                    </span>
+                                                                )}
                                                             </td>
                                                         </tr>
                                                     ))}
@@ -838,7 +864,7 @@ export function SettlementTab({
                                                         const payload = {
                                                             category: '임금',
                                                             amount: totalVocalWage,
-                                                            memo: `${currentDate.getMonth() + 1}월 보컬 수업료 (${vocalCompletedEvents.length}건)`,
+                                                            memo: `${currentDate.getMonth() + 1}월 보컬 수업료 (${vocalCompletedEvents.length}건)${freeNote}`,
                                                             isVocalWage: true,
                                                             targetMonth: currentMonthPrefix,
                                                         };

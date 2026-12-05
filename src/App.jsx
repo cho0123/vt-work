@@ -59,6 +59,7 @@ import {
 } from 'firebase/firestore';
 import { backupToFirestore, backupToLocalFile, getLastBackup, backupVoicetuning, BACKUP_KINDS } from './utils/backup.js';
 import { bulkCompleteTargets } from './domain/bulkComplete.js';
+import { isFreeExtra, artistCountDelta } from './domain/freeExtra.js';
 import {
     formatDateLocal,
     formatMonthDay,
@@ -679,6 +680,7 @@ function App() {
         status: '',
         gridType: 'master',
         isVocalProgress: false,
+        isFreeExtra: false, // 무료 진행(학생 차감 없음) 추가수업
         broughtForward: false, // 다음 회차를 당겨서 진행하는 수업
         vocalType: '60',
         masterType: '60',
@@ -994,6 +996,7 @@ function App() {
         let mAmount = 0, mCount = 0, mArtist = 0, vAmount = 0, vCount = 0, vArtist = 0;
         for (const sc of attSchedules) {
             if (!sc.studentId) continue;                 // 개인일정 제외
+            if (isFreeExtra(sc)) continue;               // 무료 진행은 받는 돈이 없다
             if (sc.status !== 'completed' && sc.status !== 'absent') continue;   // 완료 + 결석
             if (!sc.date || sc.date < first || sc.date > until) continue;
             const st = byId.get(sc.studentId);
@@ -1696,7 +1699,9 @@ function App() {
             if (sType !== gridType) return;
             if (editingItemId && s.id === editingItemId) return;
 
-            const isSpecialClass = s.memo && (s.memo.includes('보강') || s.memo.includes('추가'));
+            // 무료 진행도 '그 주에 잡힌 양' 에서 뺀다 — 정규 자리는 그대로 남아 있어야 한다.
+            const isSpecialClass =
+                isFreeExtra(s) || (s.memo && (s.memo.includes('보강') || s.memo.includes('추가')));
             if (!isSpecialClass && s.date >= weekStartStr && s.date <= weekEndStr && s.studentId) {
                 addUsage(s.studentId, s.masterType, s.vocalType, sType);
             }
@@ -1799,6 +1804,7 @@ function App() {
                     if ((s.gridType || 'master') !== gridType) return;
                     if (s.date >= weekStartStr) return;
                     if (editingItemId && s.id === editingItemId) return;
+                    if (isFreeExtra(s)) return; // 무료 진행은 이월 반쪽 계산에서도 뺀다
                     if (s.memo && (s.memo.includes('보강') || s.memo.includes('추가'))) return;
                     prevBooked +=
                         gridType === 'master' ? (s.masterType === '30' ? 0.5 : 1) : s.vocalType === 'half' ? 0.5 : 1;
@@ -1966,6 +1972,7 @@ function App() {
 
         for (const sc of schedules) {
             if (!sc.studentId) continue; // 개인일정 제외
+            if (isFreeExtra(sc)) continue; // 무료 진행은 받는 돈이 없다
             if (sc.status === 'reschedule' || sc.status === 'reschedule_assigned') continue;
             const st = byId.get(sc.studentId);
             if (!st) continue;
@@ -2023,6 +2030,7 @@ function App() {
                     x.studentId === student.id &&
                     x.date &&
                     x.date !== 'FIXED' &&
+                    !isFreeExtra(x) && // 무료 진행은 청구와 무관하므로 내역서에도 넣지 않는다
                     (x.status === 'completed' || x.status === 'absent')
             )
             .sort((a, b) => `${a.date}${a.time || ''}`.localeCompare(`${b.date}${b.time || ''}`));
@@ -2258,6 +2266,7 @@ function App() {
                     status: moving.status || '',
                     gridType: existingItem.gridType || 'master', // GridType은 타겟 슬롯 따름
                     isVocalProgress: moving.isVocalProgress || false,
+                    isFreeExtra: moving.isFreeExtra || false,
                     broughtForward: moving.broughtForward || false,
                     vocalType: moving.vocalType || '60',
                     masterType: moving.masterType || '60',
@@ -2280,6 +2289,7 @@ function App() {
                     status: existingItem.status || '',
                     gridType: existingItem.gridType || 'master',
                     isVocalProgress: existingItem.isVocalProgress || false,
+                    isFreeExtra: existingItem.isFreeExtra || false,
                     broughtForward: existingItem.broughtForward || false,
                     vocalType: existingItem.vocalType || '60',
                     masterType: existingItem.masterType || '60',
@@ -2306,6 +2316,7 @@ function App() {
                     status: moving.status || '',
                     gridType: gridType, // 이동하려는 새 슬롯의 gridType 적용
                     isVocalProgress: moving.isVocalProgress || false,
+                    isFreeExtra: moving.isFreeExtra || false,
                     broughtForward: moving.broughtForward || false,
                     vocalType: moving.vocalType || '60',
                     masterType: moving.masterType || '60',
@@ -2324,6 +2335,7 @@ function App() {
                     status: '',
                     gridType,
                     isVocalProgress: false,
+                    isFreeExtra: false,
                     broughtForward: false,
                     vocalType: '60',
                     masterType: '60',
@@ -2345,6 +2357,7 @@ function App() {
                 studentId: '',
                 studentName: '',
                 status: '',
+                isFreeExtra: false, // 학생이 없으면 무료 진행도 의미가 없다
             }));
         } else {
             // 수업(레슨)에는 고정 기능을 쓰지 않는다. 개인일정에서 켜둔 채 넘어와도 해제한다.
@@ -2411,6 +2424,7 @@ function App() {
             // 2. 아티스트 학생은 완료 건수만큼 count 를 올린다 (학생별로 합산해 1회 트랜잭션).
             const perStudent = {};
             targets.forEach((s) => {
+                if (isFreeExtra(s)) return; // 무료 진행은 누적 count 에 넣지 않는다
                 perStudent[s.studentId] = (perStudent[s.studentId] || 0) + 1;
             });
             for (const [sid, cnt] of Object.entries(perStudent)) {
@@ -2509,16 +2523,24 @@ function App() {
         if (scheduleForm.studentId) {
             try {
                 // 아티스트 카운트 증감은 트랜잭션 밖에서 미리 정한다(기존 스케쥴 상태 비교라 학생 문서와 무관).
+                // 무료 진행 전환도 함께 본다 — 이미 완료된 수업을 무료로 바꾸면 -1(복원),
+                // 무료를 풀면 +1(차감). 같은 값으로 다시 저장하면 0 이라 중복 차감이 없다.
+                // (판정은 domain/freeExtra.js 의 artistCountDelta 한 곳)
                 let countChange = 0;
                 {
-                    const newStatus = scheduleForm.status;
                     let oldStatus = ''; // 기존 상태
+                    let oldFree = false;
                     if (selectedSlot.id) {
                         const oldSchedule = schedules.find((s) => s.id === selectedSlot.id);
-                        if (oldSchedule) oldStatus = oldSchedule.status;
+                        if (oldSchedule) {
+                            oldStatus = oldSchedule.status;
+                            oldFree = isFreeExtra(oldSchedule);
+                        }
                     }
-                    if (newStatus === 'completed' && oldStatus !== 'completed') countChange = 1;
-                    else if (newStatus !== 'completed' && oldStatus === 'completed') countChange = -1;
+                    countChange = artistCountDelta(
+                        { status: oldStatus, free: oldFree },
+                        { status: scheduleForm.status, free: !!scheduleForm.isFreeExtra && !!scheduleForm.studentId }
+                    );
                 }
 
                 const deletedCount = await updateStudentTx(scheduleForm.studentId, (sData) => {
@@ -2615,13 +2637,22 @@ function App() {
         if (scheduleTab === 'personal') {
             data.studentId = '';
             data.studentName = '';
+            data.isFreeExtra = false;
         }
 
         // [NEW] 당겨오기: 다음 회차를 이번 주로 앞당겨 진행하는 수업.
         // memo 를 '당겨오기'로 두면 로테이션 사용량 계산에서 '추가'/'보강'처럼
         // 제외되지 않아 정규 1회로 세어진다(원하는 동작). 본수업 학생 선택 위에
         // 알림으로 띄우기 위해 broughtForward 플래그도 남긴다.
-        if (scheduleTab === 'lesson' && data.studentId && scheduleForm.broughtForward) {
+        // 무료 진행은 학생이 붙어 있을 때만 의미가 있다. (당겨오기와는 서로 배타 — 아래 참고)
+        if (!data.studentId) data.isFreeExtra = false;
+        else data.isFreeExtra = !!scheduleForm.isFreeExtra;
+
+        // 당겨오기는 '정규 1회로 세는' 수업이라 무료 진행(차감 없음)과 같이 쓸 수 없다.
+        // 모달에서도 한쪽을 켜면 다른 쪽이 꺼지지만, 옛 데이터를 수정하는 경우까지 여기서 막는다.
+        if (data.isFreeExtra) data.broughtForward = false;
+
+        if (scheduleTab === 'lesson' && data.studentId && scheduleForm.broughtForward && !data.isFreeExtra) {
             data.memo = '당겨오기';
             data.broughtForward = true;
             data.bfAcknowledged = false;
@@ -2635,7 +2666,15 @@ function App() {
         // 본수업 미배정 = generateAvailableStudents 목록에 이 학생의 정규 슬롯이
         // 남아있는 것(추가수업/보강은 그 계산에서 제외되므로 남아있게 된다).
         // 추가수업 드롭다운 오선택, '추가수업' 메모가 붙은 고스트 확정 둘 다 여기서 잡힌다.
-        if (scheduleTab === 'lesson' && data.studentId && typeof data.memo === 'string' && data.memo.includes('추가')) {
+        // ⚠️ 무료 진행(차감 없음)은 애초에 회차에서 빠지므로 본수업으로 바꾸면 안 된다.
+        //    (바꾸면 무료로 봐주는 수업이 그 주의 정규 1회가 되어 버린다)
+        if (
+            scheduleTab === 'lesson' &&
+            data.studentId &&
+            !data.isFreeExtra &&
+            typeof data.memo === 'string' &&
+            data.memo.includes('추가')
+        ) {
             const candidates = generateAvailableStudents(saveDate, null, finalGridType);
             // 정규 슬롯만(30분 짝맞추기 '(30분)' 항목은 제외) 본수업 미배정으로 본다.
             const mainUnassigned = candidates.some((o) => o.id === data.studentId && !String(o.name).includes('(30분'));
@@ -2730,8 +2769,8 @@ function App() {
                         }
                     }
 
-                    // 아티스트 카운트 복구
-                    if (sData.isArtist && scheduleData.status === 'completed') {
+                    // 아티스트 카운트 복구 — 무료 진행이었다면 애초에 올리지 않았으므로 되돌릴 것도 없다.
+                    if (sData.isArtist && scheduleData.status === 'completed' && !isFreeExtra(scheduleData)) {
                         const currentCount = parseInt(sData.count || '0');
                         patch.count = String(Math.max(0, currentCount - 1));
                     }
@@ -2846,13 +2885,11 @@ function App() {
             };
 
             if (scheduleForm.studentId) {
-                let countChange = 0;
-                {
-                    const newStatus = scheduleForm.status;
-                    const oldStatus = movingSchedule.status;
-                    if (newStatus === 'completed' && oldStatus !== 'completed') countChange = 1;
-                    else if (newStatus !== 'completed' && oldStatus === 'completed') countChange = -1;
-                }
+                // 무료 진행 전환까지 함께 본다 (domain/freeExtra.js 의 artistCountDelta 한 곳)
+                const countChange = artistCountDelta(
+                    { status: movingSchedule.status, free: isFreeExtra(movingSchedule) },
+                    { status: scheduleForm.status, free: !!scheduleForm.isFreeExtra && !!scheduleForm.studentId }
+                );
 
                 const cleaned = await updateStudentTx(scheduleForm.studentId, (sData) => {
                     const patch = {};
@@ -3524,6 +3561,7 @@ function App() {
         const m = new Map();
         for (const s of attSchedules) {
             if (s.status !== 'completed' && s.status !== 'absent') continue;
+            if (isFreeExtra(s)) continue; // 무료 진행(차감 없음)은 회차에 넣지 않는다
             const arr = m.get(s.studentId);
             if (arr) arr.push(s);
             else m.set(s.studentId, [s]);
@@ -3539,6 +3577,7 @@ function App() {
         const m = new Map();
         for (const s of attSchedules) {
             if (!s.studentId || !s.date || s.date === 'FIXED') continue;
+            if (isFreeExtra(s)) continue; // 무료 진행은 사이클 금액·청구에 넣지 않는다
             const done = s.status === 'completed' || s.status === 'absent';
             const planned = !s.status && s.date >= todayStr;
             if (!done && !planned) continue;

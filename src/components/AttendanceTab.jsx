@@ -28,6 +28,7 @@ import {
     masterRateFactor,
 } from '../utils/money.js';
 import { getBadgeStyle } from '../utils/badgeStyle.js';
+import { isFreeExtra } from '../domain/freeExtra.js';
 import { downloadSettlementDoc, printSettlementPdf } from '../utils/settlementDoc.js';
 
 /**
@@ -389,6 +390,8 @@ export function AttendanceTab({
                                                             s.date >= mStart &&
                                                             s.date <= mEnd &&
                                                             s.status !== 'reschedule' &&
+                                                            // 무료 진행(차감 없음)은 월정산 청구·정산서에 넣지 않는다
+                                                            !isFreeExtra(s) &&
                                                             // [핵심 추가] 스케줄 날짜의 '월'이 현재 보고있는 '월'과 일치해야 함
                                                             sDate.getMonth() === attMonth.getMonth() &&
                                                             sDate.getFullYear() === attMonth.getFullYear()

@@ -437,12 +437,44 @@ export function ScheduleModal({
                                                 setScheduleForm((prev) => ({
                                                     ...prev,
                                                     broughtForward: e.target.checked,
+                                                    // 당겨오기는 '정규 1회로 세는' 수업이라 무료 진행과 같이 쓸 수 없다
+                                                    isFreeExtra: e.target.checked ? false : prev.isFreeExtra,
                                                 }))
                                             }
                                         />
                                         <span className="text-xs font-bold text-amber-600">⏪ 당겨오기</span>
                                     </label>
                                 </div>
+                                {/* 무료 진행 — 학생을 무료로 봐주는 수업("나머지 수업").
+                                    수업 기록·강사 노임은 그대로 두고 학생 수강 횟수만 차감하지 않는다. */}
+                                <label
+                                    className={`flex items-center gap-1.5 ${scheduleForm.studentId ? 'cursor-pointer' : 'cursor-not-allowed opacity-40'}`}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        className="checkbox checkbox-xs checkbox-success"
+                                        disabled={!scheduleForm.studentId}
+                                        checked={!!scheduleForm.isFreeExtra}
+                                        onChange={(e) =>
+                                            setScheduleForm((prev) => ({
+                                                ...prev,
+                                                isFreeExtra: e.target.checked,
+                                                broughtForward: e.target.checked ? false : prev.broughtForward,
+                                            }))
+                                        }
+                                    />
+                                    <span className="text-xs font-bold text-emerald-700">무료 진행 (차감 없음)</span>
+                                    {scheduleForm.isFreeExtra && (
+                                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                                            무료
+                                        </span>
+                                    )}
+                                </label>
+                                {scheduleForm.isFreeExtra && (
+                                    <p className="text-[10px] leading-snug text-emerald-600">
+                                        수강 횟수·사이클·청구에서 빠집니다. 강사 노임은 그대로 지급됩니다.
+                                    </p>
+                                )}
                                 <div className="flex flex-col gap-1">
                                     <select
                                         className="select select-sm w-full border-amber-200 bg-white text-sm"
@@ -551,11 +583,19 @@ export function ScheduleModal({
                     {/* 수업 상태 체크 버튼 영역 */}
                     {scheduleForm.studentName && (
                         <div className="flex flex-col gap-1 mt-3">
-                            <label className="text-xs font-bold text-gray-400">
-                                수업 상태 체크 (
-                                {students.find((st) => st.id === scheduleForm.studentId)?.name ||
-                                    scheduleForm.studentName}
-                                )
+                            <label className="flex items-center gap-1.5 text-xs font-bold text-gray-400">
+                                <span>
+                                    수업 상태 체크 (
+                                    {students.find((st) => st.id === scheduleForm.studentId)?.name ||
+                                        scheduleForm.studentName}
+                                    )
+                                </span>
+                                {/* 일반 추가수업과 눈에 띄게 구분 — 차감이 안 되는 수업이다 */}
+                                {scheduleForm.isFreeExtra && (
+                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                                        무료 진행
+                                    </span>
+                                )}
                             </label>
                             <div className="grid grid-cols-3 gap-2">
                                 {(() => {
