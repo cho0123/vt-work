@@ -1,6 +1,7 @@
 import { FaPlus, FaChevronLeft, FaCheckCircle, FaTimesCircle, FaCheck, FaClock } from 'react-icons/fa';
 import { formatDateLocal, formatMonthDay, getStartOfWeek } from '../utils/date.js';
 import { getBadgeStyle } from '../utils/badgeStyle.js';
+import { isFreeExtra } from '../domain/freeExtra.js';
 import {
     computeRequirement,
     getRotationInfo,
@@ -203,6 +204,16 @@ export function StudentHistoryModal({
                                                         }
                                                     }
                                                 });
+                                                // 무료 진행(차감 없음) 칸 — 회차에 안 들어가므로 라벨 자리에 '무료' 를
+                                                // 띄우고 테두리를 점선으로 해서 모양으로도 구분한다. 파란 계열은 유지한다.
+                                                // 판정은 domain/freeExtra.js 한 곳(새로 만들지 않는다).
+                                                const FREE_BOX =
+                                                    'bg-sky-50 border-dashed border-sky-500 border-[1.5px] text-sky-700 font-bold shadow-none';
+                                                const freeTitle = (x) =>
+                                                    `무료 추가수업 (차감 없음) · ${
+                                                        x.gridType === 'vocal' || (!x.gridType && x.vocalType) ? '보컬' : '마스터'
+                                                    }`;
+
                                                 // 이 수업이 '보강 나간 원본' 인가.
                                                 const isMakeupSource = (x) =>
                                                     makeupSourceIds.has(x.id) ||
@@ -376,12 +387,22 @@ export function StudentHistoryModal({
                                                                             statusColor = 'text-gray-400';
                                                                         }
 
+                                                                        // 무료 진행은 맨 마지막에 덮어쓴다 (회차에 안 들어가는 수업)
+                                                                        const free = isFreeExtra(s);
+                                                                        if (free) boxClass = FREE_BOX;
+
                                                                         return (
                                                                             <div
                                                                                 key={idx}
+                                                                                title={free ? freeTitle(s) : undefined}
                                                                                 className={`h-7 w-10 rounded-md text-[9px] flex flex-col items-center justify-center border cursor-pointer leading-none gap-0.5 relative overflow-hidden shadow-sm ${boxClass}`}
                                                                             >
-                                                                                {rotationInfo.label && (
+                                                                                {free && (
+                                                                                    <span className="absolute top-0 right-0 bg-sky-500/20 text-[6px] px-0.5 rounded-bl-sm font-extrabold text-sky-800">
+                                                                                        무료
+                                                                                    </span>
+                                                                                )}
+                                                                                {!free && rotationInfo.label && (
                                                                                     <span className="absolute top-0 right-0 bg-black/10 text-[6px] px-0.5 rounded-bl-sm font-extrabold text-gray-700 opacity-50">
                                                                                         {rotationInfo.label}
                                                                                     </span>
@@ -456,12 +477,22 @@ export function StudentHistoryModal({
                                                                                 ' border-dashed border-yellow-500 border-[2px] !font-bold';
                                                                         }
 
+                                                                        // 무료 진행은 맨 마지막에 덮어쓴다 (회차에 안 들어가는 수업)
+                                                                        const free = isFreeExtra(s);
+                                                                        if (free) boxClass = FREE_BOX;
+
                                                                         return (
                                                                             <div
                                                                                 key={idx}
+                                                                                title={free ? freeTitle(s) : undefined}
                                                                                 className={`h-7 w-10 rounded-md text-[9px] flex flex-col items-center justify-center border cursor-pointer leading-none gap-0.5 relative overflow-hidden shadow-sm ${boxClass}`}
                                                                             >
-                                                                                {rotationInfo.label && (
+                                                                                {free && (
+                                                                                    <span className="absolute top-0 right-0 bg-sky-500/20 text-[6px] px-0.5 rounded-bl-sm font-extrabold text-sky-800">
+                                                                                        무료
+                                                                                    </span>
+                                                                                )}
+                                                                                {!free && rotationInfo.label && (
                                                                                     <span className="absolute top-0 right-0 bg-black/10 text-[6px] px-0.5 rounded-bl-sm font-extrabold text-gray-700 opacity-50">
                                                                                         {rotationInfo.label}
                                                                                     </span>
