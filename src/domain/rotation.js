@@ -75,33 +75,75 @@ function handoverCycle(from, to) {
     from.size = 0;
 }
 
+/** 새 상태 그릇. pending = 반쪽(0.5)이 와야 닫히는 '열어 둔 사이클' 들. */
+function newState() {
+    return { cycleIndex: 0, filled: 0, size: 0, pending: [] };
+}
+
+/**
+ * 수업 한 건을 사이클에 넣는다. **배정 규칙은 이 함수 한 곳에만 있다**
+ * (상수 설정 학생·시점별 이력 학생 모두 여기를 지난다).
+ *
+ * ── 반쪽만 남은 사이클은 하프로만 채운다 (2026-12-11 사용자 확정) ──────────
+ * 사이클에 남은 양이 **0.5 뿐일 때 정규(1회) 수업이 오면** 그 수업은 **새 사이클**로
+ * 넣고, 앞 사이클은 **열어 둔 채** 이후에 오는 하프(0.5)로 채운다.
+ *   예) 보컬 R4 가 3.5 까지 찬 뒤 12/08 정규 1회 → 12/08 = R5-1(재등록),
+ *       12/12 하프 → R4 의 마지막 반쪽(4/4).
+ * 예전에는 정규 1회를 그 사이클에 **넘치게**(3.5 + 1 = 4.5) 넣어서, 날짜가 앞선 정규가
+ * R4 를 끝내고 하프가 R5 로 밀렸다(백대현 2026-12 사례).
+ * 하프가 끝내 오지 않으면 앞 사이클은 3.5 로 남는다 — 하프의 짝은 같은 주·같은 사이클에
+ * 있으란 법이 없다는 기존 도메인 규칙(하프 2개 = 1회, 시점 무관)과 같은 기준이다.
+ *
+ * st = { cycleIndex, filled, size, pending } — size 는 그 사이클이 '시작될 때' 의 요구 횟수다.
+ */
+function placeLesson(s, req, perLesson, cycleStart, st) {
+    const w = s._weight;
+
+    // (A) 반쪽이 오면, 반쪽을 기다리던 앞 사이클을 먼저 채워 닫는다.
+    if (w === 0.5 && st.pending.length > 0) {
+        const p = st.pending.shift();
+        perLesson.set(s.id, { cycleIndex: p.cycleIndex, posInCycle: p.filled, size: p.size });
+        return; // 딱 맞게 닫히므로 cycleStart·진행 상태는 건드리지 않는다
+    }
+
+    // (B) 남은 양이 0.5 뿐인데 정규(1회) 수업이면, 앞 사이클을 열어 둔 채 새 사이클을 시작한다.
+    if (w === 1 && st.size > 0 && st.size - st.filled === 0.5) {
+        st.pending.push({ cycleIndex: st.cycleIndex, filled: st.filled, size: st.size });
+        st.cycleIndex++;
+        st.filled = 0;
+        st.size = 0;
+    }
+
+    if (st.filled === 0) {
+        st.size = req; // 사이클 크기는 시작 시점 설정으로 고정한다
+        cycleStart[st.cycleIndex] = s.date;
+    }
+    perLesson.set(s.id, { cycleIndex: st.cycleIndex, posInCycle: st.filled, size: st.size });
+    st.filled += w;
+    if (st.size > 0 && st.filled >= st.size) {
+        st.filled -= st.size;
+        st.cycleIndex++;
+        // 이월분이 있으면 이 수업이 다음 사이클에도 걸치므로 이 날짜가 시작.
+        // 딱 떨어지게 끝났으면 다음 사이클 시작은 '실제 다음 수업'이 와야 정해진다.
+        // (임시값을 남기면 다음 수업 등록 전에 마지막 수업에 재등록이 잘못 뜬다 — 전영림 사례)
+        // ※ (B) 규칙이 생긴 뒤로 남는 이월분은 사실상 없다(0.5 남았는데 1 이 오는 경우가
+        //    유일했고 그건 이제 새 사이클로 간다). 만약을 위해 분기는 남겨 둔다.
+        if (st.filled > 0) {
+            st.size = req;
+            cycleStart[st.cycleIndex] = s.date;
+        } else {
+            st.size = 0;
+        }
+    }
+}
+
 /**
  * 한 종류를 한 구간 범위에서 배정한다. 진행 상태(st)는 구간을 넘어 이어진다.
- * st = { cycleIndex, filled, size } — size 는 그 사이클이 '시작될 때' 의 요구 횟수다.
  */
 function runSegment(list, from, to, req, perLesson, cycleStart, st) {
     let i = from;
     while (i < list.length && (to === null || list[i].date < to)) {
-        const s = list[i];
-        if (st.filled === 0) {
-            st.size = req; // 사이클 크기는 시작 시점 설정으로 고정한다
-            cycleStart[st.cycleIndex] = s.date;
-        }
-        perLesson.set(s.id, { cycleIndex: st.cycleIndex, posInCycle: st.filled, size: st.size });
-        st.filled += s._weight;
-        if (st.size > 0 && st.filled >= st.size) {
-            st.filled -= st.size;
-            st.cycleIndex++;
-            // 이월분(half 등)이 있으면 이 수업이 다음 사이클에도 걸치므로 이 날짜가 시작.
-            // 딱 떨어지게 끝났으면 다음 사이클 시작은 '실제 다음 수업'이 와야 정해진다.
-            // (임시값을 남기면 다음 수업 등록 전에 마지막 수업에 재등록이 잘못 뜬다 — 전영림 사례)
-            if (st.filled > 0) {
-                st.size = req;
-                cycleStart[st.cycleIndex] = s.date;
-            } else {
-                st.size = 0;
-            }
-        }
+        placeLesson(list[i], req, perLesson, cycleStart, st);
         i++;
     }
     return i;
@@ -129,8 +171,8 @@ export function assignCyclesTimeline(mScheds, vScheds, student) {
     const vPerLesson = new Map();
     const mCycleStart = [];
     const vCycleStart = [];
-    const M = { cycleIndex: 0, filled: 0, size: 0 };
-    const V = { cycleIndex: 0, filled: 0, size: 0 };
+    const M = newState();
+    const V = newState();
     let mi = 0;
     let vi = 0;
 
@@ -237,7 +279,7 @@ export function getRotationInfo(scheds, targetSchedId, student, { excludeConsult
         return { index: info.cycleIndex, label };
     }
 
-    // === 이력 없는 기존 학생: 기존 로직 그대로 (현재 설정 하나로 상수 req) ===
+    // === 이력 없는(설정이 한 벌인) 학생: 상수 req 로 배정표를 만들어 쓴다 ===
     const { reqM, reqV } = computeRequirement(student);
     const limit = isTargetMaster ? reqM : reqV;
 
@@ -247,21 +289,15 @@ export function getRotationInfo(scheds, targetSchedId, student, { excludeConsult
     const { mScheds, vScheds } = splitByType(scheds, { excludeConsult });
     const typeScheds = isTargetMaster ? mScheds : vScheds;
 
-    let weighted = 0;
-    let myWeightedIndex = -1;
-    for (const s of typeScheds) {
-        if (s.id === targetSchedId) {
-            myWeightedIndex = weighted;
-            break;
-        }
-        weighted += s._weight;
-    }
-    if (myWeightedIndex === -1) return { index: -1, label: '' };
+    const { perLesson } = assignCyclesConstant(typeScheds, limit);
+    const info = perLesson.get(targetSchedId);
+    if (!info) return { index: -1, label: '' };
 
-    const index = Math.floor(myWeightedIndex / limit);
-    const label = withSubIndex ? `R${index + 1}-${Math.floor(myWeightedIndex % limit) + 1}` : `R${index + 1}`;
+    const label = withSubIndex
+        ? `R${info.cycleIndex + 1}-${Math.floor(info.posInCycle) + 1}`
+        : `R${info.cycleIndex + 1}`;
 
-    return { index, label };
+    return { index: info.cycleIndex, label };
 }
 
 /**
@@ -293,26 +329,17 @@ export function findRotationStarts(scheds, { reqM, reqV, anchorDate, excludeCons
         return startDates;
     }
 
-    // === 이력 없는 기존 학생: 기존 로직 그대로 ===
+    // === 이력 없는(설정이 한 벌인) 학생: 같은 배정표의 사이클 시작일을 쓴다 ===
     if (reqM === 0 && reqV === 0) return startDates;
 
     const { mScheds, vScheds } = splitByType(scheds, { excludeConsult });
+    const mStarts = assignCyclesConstant(mScheds, reqM).cycleStart;
+    const vStarts = assignCyclesConstant(vScheds, reqV).cycleStart;
 
-    // 사이클 i 의 시작 수업을 찾는다. 가중 누적이 i*req 에 도달하는 첫 수업.
-    const nthCycleStart = (list, req, i) => {
-        if (req <= 0) return null;
-        let weighted = 0;
-        for (const s of list) {
-            if (weighted >= i * req) return s.date;
-            weighted += s._weight;
-        }
-        return null;
-    };
-
-    // 100 사이클이면 현실적인 상한을 충분히 넘는다.
-    for (let i = 0; i <= 100; i++) {
-        const mStart = nthCycleStart(mScheds, reqM, i);
-        const vStart = nthCycleStart(vScheds, reqV, i);
+    const n = Math.max(mStarts.length, vStarts.length);
+    for (let i = 0; i <= n; i++) {
+        const mStart = mStarts[i];
+        const vStart = vStarts[i];
 
         let trigger = null;
         if (mStart && vStart) trigger = mStart < vStart ? mStart : vStart;
@@ -367,25 +394,20 @@ export function sortByDateTime(scheds) {
 }
 
 /**
- * 이력 없는(설정이 한 벌인) 학생의 사이클 배정표 — **표시 전용**.
- * 규칙은 `getRotationInfo` 의 기존 경로와 같다: 가중치를 누적해 `req` 로 나눈다
- * (하프 0.5 · 보컬30 1.0 · 마스터30 0.5 — 상단 표 참고).
+ * 이력 없는(설정이 한 벌인) 학생의 사이클 배정표.
+ * 배정 규칙은 `placeLesson` 한 곳에 있다 — 그래서 **회차 라벨(`getRotationInfo`) ·
+ * 재등록 시점(`findRotationStarts`) · 팝업 칸(`cycleCells`) 이 같은 배정표를 쓴다.**
+ * (하프 0.5 · 보컬30 1.0 · 마스터30 0.5 — 상단 표 참고)
  *
- * ⚠️ 회차 계산 자체는 `getRotationInfo` 가 한다. 이 함수는 **칸 그림**을 그리려고
- *    '사이클 안에서 어디쯤인지(posInCycle)' 까지 필요해서 따로 둔 것이고,
- *    두 결과가 어긋나지 않는지는 `npm run verify-cycle-cells` 로 전수 대조한다.
- *
- * @returns Map(id -> { cycleIndex, posInCycle })
+ * @returns { perLesson: Map(id -> { cycleIndex, posInCycle, size }), cycleStart: string[] }
  */
 export function assignCyclesConstant(typeScheds, req) {
-    const map = new Map();
-    if (!req || req <= 0) return map;
-    let weighted = 0;
-    for (const s of typeScheds) {
-        map.set(s.id, { cycleIndex: Math.floor(weighted / req), posInCycle: weighted % req });
-        weighted += s._weight;
-    }
-    return map;
+    const perLesson = new Map();
+    const cycleStart = [];
+    if (!req || req <= 0) return { perLesson, cycleStart };
+    const st = newState();
+    for (const s of typeScheds) placeLesson(s, req, perLesson, cycleStart, st);
+    return { perLesson, cycleStart };
 }
 
 /**
@@ -403,7 +425,8 @@ export function assignCyclesConstant(typeScheds, req) {
 export function cycleCells(typeScheds, currentId, req, perLesson = null) {
     if (!req || req <= 0) return null;
 
-    const assign = perLesson && perLesson.has(currentId) ? perLesson : assignCyclesConstant(typeScheds, req);
+    const assign =
+        perLesson && perLesson.has(currentId) ? perLesson : assignCyclesConstant(typeScheds, req).perLesson;
     const me = assign.get(currentId);
     if (!me) return null;
     const { cycleIndex } = me;

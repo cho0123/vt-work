@@ -100,6 +100,7 @@ import {
     computeRequirementOf,
     splitByType,
     weightOf,
+    isMasterSched,
 } from './domain/rotation.js';
 import { cycleAmountsOf } from './domain/cycleAmount.js';
 import { reconcileExtraDeposit } from './domain/deposit.js';
@@ -2067,14 +2068,11 @@ function App() {
             return lessons.findIndex((x) => x.date >= c.targetDate);
         });
 
-        const cycles = merged.map((c, i) => {
-            const req = computeRequirementOf(scheduleForDate(student, c.targetDate));
-            const cls =
-                [req.reqM > 0 ? `마${req.reqM}` : null, req.reqV > 0 ? `발${req.reqV}` : null]
-                    .filter(Boolean)
-                    .join('+') || '-';
+        // 수업 -> 결제 묶음. 먼저 예전처럼 '위치' 로 자른다.
+        const groupOf = new Array(lessons.length).fill(-1);
+        for (let i = 0; i < startPos.length; i += 1) {
             const from = startPos[i];
-            // 다음 결제의 첫 수업 전까지. 수업이 없는 결제는 건너뛰고 그 다음을 본다.
+            if (from < 0) continue;
             let to = lessons.length;
             for (let j = i + 1; j < startPos.length; j += 1) {
                 if (startPos[j] >= 0) {
@@ -2082,7 +2080,42 @@ function App() {
                     break;
                 }
             }
-            const mine = from < 0 ? [] : lessons.slice(from, to);
+            for (let k = from; k < to; k += 1) groupOf[k] = i;
+        }
+
+        // ⚠️ **앞 사이클의 반쪽만** 앞 묶음으로 되돌린다.
+        // 0.5 만 남은 사이클은 나중에 오는 하프로 채우므로, 새 사이클이 먼저 시작되고
+        // (백대현 12/08 = R5) 앞 사이클이 뒤늦게 닫힌다(12/12 하프 = R4).
+        // 위치로만 자르면 그 하프가 다음 결제로 넘어가 회차 계산과 어긋난다.
+        //
+        // ⚠️ 판정은 **같은 종류(마스터/보컬) 안에서** 한다. 사이클 번호는 마·보가 따로 세므로
+        //    종류를 섞어 비교하면 '보컬이 새 사이클을 열고 마스터가 아직 앞 사이클' 인 평범한
+        //    경우까지 되돌려 버린다(운영 실측 43묶음이 그렇게 틀어졌다).
+        const maxSeen = new Map(); // 종류 -> 지금까지 본 가장 높은 사이클 번호
+        for (let k = 0; k < lessons.length; k += 1) {
+            if (groupOf[k] < 0) continue;
+            const t = isMasterSched(lessons[k]) ? 'm' : 'v';
+            const idx = cycleIdx.get(lessons[k].id);
+            if (idx === undefined) continue;
+            const seen = maxSeen.get(t);
+            if (seen !== undefined && idx < seen) {
+                // 같은 종류·같은 사이클 수업이 들어 있는 앞 묶음으로 보낸다
+                for (let j = k - 1; j >= 0; j -= 1) {
+                    if ((isMasterSched(lessons[j]) ? 'm' : 'v') !== t) continue;
+                    if (cycleIdx.get(lessons[j].id) !== idx) continue;
+                    groupOf[k] = groupOf[j];
+                    break;
+                }
+            } else maxSeen.set(t, idx);
+        }
+
+        const cycles = merged.map((c, i) => {
+            const req = computeRequirementOf(scheduleForDate(student, c.targetDate));
+            const cls =
+                [req.reqM > 0 ? `마${req.reqM}` : null, req.reqV > 0 ? `발${req.reqV}` : null]
+                    .filter(Boolean)
+                    .join('+') || '-';
+            const mine = lessons.filter((_, k) => groupOf[k] === i);
             return {
                 ...c,
                 cls,
