@@ -2855,6 +2855,126 @@ R4 를 끝내 버리고(3.5 + 1 = 4.5 로 **넘침**) 남은 반쪽을 채우려
 
 **되돌리는 법**: `git revert cb4b7e5 346923e` 후 `main` push. 데이터 변경이 없는 기능이라 코드만 되돌리면 된다.
 
+### 2026-12-19 에이전트 1단계 — 매일 아침 브리핑을 카톡으로 (개발DB 확인 완료, **운영 미배포**)
+
+매일 **한국시간 오전 11시**에 그날 브리핑을 원장 카카오톡('나에게 보내기')으로 보낸다.
+웹앱 화면·계산 로직·데이터 형식은 **한 줄도 안 바꿨다**(아래 '옮긴 것' 하나만 예외, 결과 동일 증명).
+설정 순서는 **`docs/agent-setup.md`** 한 곳에 있다.
+
+#### 만든 것
+
+| 파일 | 무엇 |
+|---|---|
+| `netlify/functions/daily-briefing.mjs` | 예약 함수. cron `0 2 * * *`(UTC) = 한국 11시 |
+| `netlify/functions/_lib/firebaseAdmin.js` | 서비스 계정 키(base64 환경변수)로 Firestore 접속 |
+| `netlify/functions/_lib/readData.js` | 학원 데이터 읽기 + 짱구 ToDo REST 읽기 |
+| `netlify/functions/_lib/kakao.js` | 토큰 갱신 · 나에게 보내기 |
+| `src/domain/briefing.js` | **글 만들기(순수 함수)** — 계산식 없음, 기존 함수만 부른다 |
+| `src/domain/rotationStarts.js` | App.jsx 에 있던 `rotationStartsFor` 를 **그대로** 옮긴 것 |
+| `scripts/briefing-preview.js` | 개발DB 로 화면에만 찍어 보기(카톡 안 감) |
+| `scripts/verify-briefing.js` | DB 없이 검증 (63건) |
+| `scripts/verify-rules-agent.js` | 에이전트 컬렉션 보안 규칙 확인 |
+| `scripts/kakao-token.js` | 리프레시 토큰 최초 1회 발급 도우미 |
+| `docs/agent-setup.md` | 원장용 설정 안내서 |
+
+#### ⚠️ App.jsx 에서 옮긴 것 하나 — `rotationStartsFor`
+
+재등록 판정을 브리핑도 써야 하는데 App.jsx 는 React 를 끌고 들어와 서버에서 못 부른다.
+그래서 **내용 그대로** `src/domain/rotationStarts.js` 로 옮기고 App.jsx 가 import 한다.
+**계산식은 한 줄도 안 바뀌었다** — 운영 백업으로 학생 53명 재등록 시점을 옛 코드(소스에서 함수를
+잘라 `new Function` 으로 실행)와 대조해 **차이 0건** 확인.
+→ 화면 배지와 브리핑이 영원히 같은 답을 낸다(두 벌이면 언젠가 어긋난다).
+
+#### 확정된 규칙 — 다시 묻지 말 것
+
+- **쓰는 것은 두 문서뿐**: `agentSecrets/kakao`(카카오 토큰) · `agentLogs/{날짜}`(발송 기록 겸 잠금).
+  학생·스케쥴·결제·정산은 **읽기만** 한다. 짱구 ToDo 도 읽기만.
+- **하루 한 번만 보낸다.** `agentLogs/{날짜}` 를 `create()` 로 선점한다. 이미 `status:'sent'` 면 건너뛰고,
+  `failed` 면 다시 시도한다(Run now 로 복구 가능). 일부러 재발송하려면 그 날짜 문서를 지우면 된다.
+- **카카오 텍스트 템플릿은 한 건에 최대 200자**(공식 문서 "텍스트 정보(최대: 200자)").
+  그래서 줄 단위로 나눠 `(1/2)` 번호를 붙여 보낸다. 상한 `MAX_MESSAGES` 8건.
+- **리프레시 토큰은 응답에 새것이 올 때만 갈아끼운다.** 카카오는 만료가 1개월 미만 남았을 때만 새로 준다.
+  없으면 쓰던 것을 그대로 둔다 → 원장이 다시 할 일은 없다.
+- **비밀값은 코드·저장소에 없다.** 환경변수(`VT_SERVICE_ACCOUNT_B64`/`VT_KAKAO_*`)와
+  `agentSecrets/kakao` 에만 있다. 빌드 산출물에 서버 코드·비밀값이 0건인 것을 확인했다.
+- **예약 함수는 URL 로 호출되지 않는다** — Netlify 공식 문서: "you can't invoke them directly with a URL".
+  손으로 돌리려면 Netlify UI 의 **Run now**.
+- 짱구 ToDo 는 **REST 로 읽기만** 한다(cho-works 규칙이 공개 읽기라 새 비밀값이 안 늘어난다).
+  못 읽어도 브리핑은 나가고 맨 아래에 경고만 붙는다.
+- 시간을 바꾸려면 **`netlify.toml` 과 함수의 `export const config` 둘 다** 같은 값으로.
+
+#### ⚠️ 보안 규칙 — '추가'만으로는 안 막힌다 (중요)
+
+Firestore 규칙은 권한이 **더해지는(OR)** 구조라, `allow read, write: if false` 를 아무리 추가해도
+맨 아래 catch-all 이 허용하면 그쪽이 이긴다(공식 문서: "if a broader rule grants access,
+Security Rules grant access and ignore any more granular rules that might limit access").
+→ catch-all 을 `match /{document=**}` 에서 **`match /{col}/{docId=**}`** 로 바꾸고
+`col != 'agentSecrets' && col != 'agentLogs'` 를 걸었다. **담는 범위는 예전과 똑같다**
+(문서는 언제나 `컬렉션/문서id` 로 시작하고, 하위 컬렉션은 `{docId=**}` 가 함께 받는다).
+- 경로를 `document[0]` 으로 쪼개는 방식은 **문법은 통과하지만 실행 동작이 공식 문서에 없어** 안 썼다.
+  (틀렸으면 catch-all 이 전부 거부해 **앱이 통째로 안 뜬다** — 위험 대비 이득이 없다)
+- `npm run verify-rules-agent` 로 확인한다. ⚠️ 개발 서비스 계정에 `firebaserules.rulesets.test`
+  권한이 없어 지금은 **문법 검사까지만** 돈다. 전체 시뮬레이션을 돌리려면 개발 프로젝트 IAM 에서
+  그 계정에 `roles/firebaserules.admin` 을 주면 된다.
+- **규칙은 파일만 고쳤고 배포 안 했다.**
+
+#### 읽기·시간 (한 번 실행)
+
+약 **4,400~5,300건** = 학생 53 + 스케쥴 약 4,100 + 결제 약 1,100 + 1. 조회는 **3개뿐**이고
+전부 '조건 없는' 단순 조회라 **복합 색인이 필요 없다**(색인 없으면 조용히 실패한다).
+전부 읽는 이유: 재등록·회차가 학생의 전체 이력을 요구하는 설계라 날짜로 좁히면 회차가 틀어진다.
+결제도 날짜가 `.`/`-` 로 섞여 있어 정렬·범위 조회를 믿을 수 없다.
+- 실측(개발DB 4,403건): 조회 1.5~1.7초 · 계산 20~25ms · 전체 1.5초.
+  **예약 함수 제한 30초** 대비 넉넉하다.
+- 비용: 읽기 10만당 $0.06 → 월 16만 건 ≈ **100원 안팎**.
+- 2만 건(`MAX_READS`)을 넘으면 보내지 않고 실패로 기록한다.
+
+#### 브리핑 내용
+
+오늘 수업(발성/마스터, 시간순, 30·하프·무료·결석 꼬리표) / 재등록(오늘·이번주·곧 25~28일째) /
+오늘 할일 / 점검(이번주+다음주).
+- **'곧' 은 결제일 다음날이 1일째**다. 가장 최근 결제(`paymentDate`, 없으면 `targetDate`) 기준.
+  범위는 `BRIEFING_CONFIG.SOON_FROM/TO` 한 곳.
+- 점검 5가지: 겹친 수업 / 하프 짝없음(**마·보 따로** 본다 — 섞으면 0.5+0.5=1 이 되어 놓친다) /
+  사이클중 설정변경(`changedMidCycle` 그대로) / 보강날짜 미정(`status: 'reschedule'`) / 이름 불일치.
+- 이름은 **`studentId` 로 찾은 학생 문서 이름**을 쓴다(옛 라벨이 저장돼 있어도 깨끗하게 — 2026-10-31 규칙).
+
+#### 검증
+
+- `npm run verify-briefing` **63/63**(신규) — 날짜·한국시간, 수업 분류, 재등록, 25~28일째 경계
+  (24·29 는 안 걸림), 점검 5가지, 200자 분할, 카카오 요청 모양·토큰 갱신·리프레시 교체 조건(가짜 fetch).
+- **운영 백업 시뮬레이션**(읽기만, `prod-2026-12-11-10-51-31.json`): 2026-12-08~2027-01-04 28일치 —
+  **200자 넘는 메시지 0건**, 하루 **1~2건**(최대 215자). 점검은 12/13 에 `하프 짝없음 백대현` 1건
+  (12-11 작업에서 짝이 비어 있는 그 건) — 정확히 맞다. **이름 불일치는 0일**(옛 라벨 137건은 전부 과거).
+- 개발DB 700일 오프라인 스캔: 200자 초과 **0건**, 최대 2건/일.
+- **개발DB 실제 실행**(dry-run, 카톡 안 감): ① 정상 1.5초 ② 이미 보낸 날 건너뜀(기록 안 덮음)
+  ③ 실패한 날 재시도(attempts 증가) ④ 키가 잘못되면 500 + 실패 기록. 테스트 문서는 전부 삭제했다.
+- 빌드 산출물 검사: `아침 브리핑`·`VT_SERVICE_ACCOUNT_B64`·`kapi.kakao.com`·`agentSecrets`·
+  `firebase-admin` **전부 0건** — 서버 코드·비밀값이 웹 번들에 안 섞인다.
+- 기존 회귀: `verify-rotation` **기준선과 동일**(재등록일 0건 / 로테이션 라벨 29 / 개인화면 라벨 31) ·
+  `verify-cycle-amount` 22/22 · `verify-cycle-cells` 15/15 · `verify-free-extra` 33/33 ·
+  `verify-deposit` 18/18 · `verify-badge` · `verify-artist-settlement` 285/285 ·
+  `verify-transaction` · `verify-student-edit` 통과 · `verify-billing` **기존 차이 그대로**(월정산 2건).
+- `npx eslint src/` **28개(기준선 그대로)·no-undef 0** · `npm run build` 통과.
+
+#### 곁다리로 고친 것
+
+- **`eslint.config.js` 에 Node 쪽 블록 추가** — `.mjs` 는 **아예 검사 대상이 아니었다.**
+  예약 함수는 화면으로 확인할 수가 없으니 오타(미정의 변수)를 lint 로라도 잡아야 한다.
+  일부러 오타를 넣어 `no-undef` 가 잡히는 것까지 확인했다. `src/` 결과는 그대로(28개).
+  ⚠️ `files` 만 적고 `extends` 를 빼면 `.mjs` 에 규칙이 하나도 안 걸려 **'검사했는데 0건'** 처럼 보인다(겪었음).
+- **`firebase-admin` 을 devDependencies → dependencies 로** (예약 함수의 실행시 의존성).
+  `npm install --package-lock-only` 로 잠금파일을 맞췄다 — **버전·resolved 변경 0줄**, `dev: true` 표시만 빠졌다.
+  (안 맞추면 Netlify 의 `npm ci` 가 '잠금파일 불일치' 로 실패할 수 있다)
+
+#### 남은 일 / 확인 필요
+
+1. **원장이 `docs/agent-setup.md` 대로 설정**(카카오 앱 · 환경변수 · 리프레시 토큰) → 그 다음에 배포.
+2. ⚠️ 카카오 콘솔에서 '나에게 보내기' 를 켜는 화면 이름을 **확인 못 했다**(공식 문서 해당 페이지가 404).
+   동의항목 `[카카오톡 메시지 전송]` 만 켜면 될 가능성이 높고, 안 되면 `code: -3` 오류로 드러난다.
+3. **보안 규칙 배포**(`deploy-rules.js key-A.json --yes --prod`) — 아직 안 함.
+4. 첫 배포 뒤에는 `VT_BRIEFING_DRY_RUN=1` 로 **Run now** 해서 내용부터 보고, 괜찮으면 지우고 재배포.
+
 ### 다음 단계
 
 0. **8월 첫주: 전영림 재등록 버튼 관찰** (위 2026-07-31 항목) — 첫수업이 8/6보다 늦으면 버튼 잘못 뜸.

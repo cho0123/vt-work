@@ -13,3 +13,17 @@
 
 [build.environment]
   SECRETS_SCAN_ENABLED = "false"
+
+# ── 예약 함수 (2026-12-19 추가) ──────────────────────────────────
+#
+# 매일 아침 브리핑을 카카오톡으로 보낸다. 한국시간 오전 11시 = UTC 02:00.
+# (Netlify 는 cron 을 UTC 로 해석한다 — 공식 문서)
+#
+# 함수 코드(netlify/functions/daily-briefing.mjs)에도 같은 schedule 이 적혀 있다.
+# 문서상 둘 중 하나만 있어도 되지만, 인라인 설정만 두었을 때 등록이 안 됐다는 사례가 있어
+# 여기에도 함께 적어 둔다. ⚠️ 두 값을 반드시 같게 유지할 것.
+#
+# ⚠️ URL 로는 호출되지 않는다(예약 함수의 플랫폼 제약). 손으로 돌리려면
+#    Netlify UI → Functions → daily-briefing → 'Run now'.
+[functions."daily-briefing"]
+  schedule = "0 2 * * *"

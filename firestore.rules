@@ -85,11 +85,41 @@ service cloud.firestore {
       }
     }
 
+    // ── 에이전트(아침 브리핑) 전용 — 2026-12-19 추가
+    //
+    //   agentSecrets/kakao   카카오 토큰. 서버(Netlify 예약 함수)만 쓴다.
+    //   agentLogs/{날짜}     발송 기록 겸 '하루 한 번' 잠금.
+    //
+    // 웹앱(클라이언트)은 **읽기도 쓰기도 전부 막는다.** 원장 계정이어도 막힌다.
+    // 서버는 Admin SDK 로 붙으므로 보안 규칙을 애초에 거치지 않는다 → 기능에 지장 없다.
+    //
+    // ⚠️ Firestore 규칙은 권한이 **더해지는(OR)** 구조라, 여기에 `if false` 를 적는 것만으로는
+    //    막히지 않는다. 맨 아래 catch-all 이 허용하면 그쪽이 이긴다
+    //    ("if a broader rule grants access, Security Rules grant access and ignore any
+    //      more granular rules that might limit access" — Firebase 공식 문서).
+    //    그래서 **아래 catch-all 에서 이 두 컬렉션을 빼는 조건**이 실제로 막는 부분이고,
+    //    이 블록은 의도를 적어 둔 것이다. 확인: npm run verify-rules-agent
+    match /agentSecrets/{document=**} {
+      allow read, write: if false;
+    }
+    match /agentLogs/{document=**} {
+      allow read, write: if false;
+    }
+
     // 이 앱의 모든 데이터(students, schedules, attendance, expenses,
     // weekly_memos/locks, settlement_memos, site_settings,
     // schedule_cancellations, students/*/payments)는 운영자 전용이다.
-    match /{document=**} {
-      allow read, write: if isAllowedUser();
+    //
+    // 예전에는 `match /{document=**}` 였다. 지금은 `/{col}/{docId=**}` 로 적는데,
+    // **담는 범위는 똑같고**(문서는 언제나 `컬렉션/문서id` 로 시작하므로 모든 문서가 걸린다.
+    // 하위 컬렉션은 `{docId=**}` 가 여러 조각을 받아 함께 걸린다) 차이는 하나뿐이다 —
+    // 맨 앞 컬렉션 이름을 `col` 이라는 **평범한 문자열**로 받아 두 개만 빼낼 수 있다.
+    // (경로 변수를 `document[0]` 처럼 쪼개는 방식은 문법은 통과하지만 실행 동작이
+    //  공식 문서에 없어서 쓰지 않았다. 한 조각짜리 와일드카드는 문자열이라 확실하다.)
+    match /{col}/{docId=**} {
+      allow read, write: if isAllowedUser()
+          && col != 'agentSecrets'
+          && col != 'agentLogs';
     }
   }
 }
