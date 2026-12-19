@@ -3097,6 +3097,91 @@ Security Rules grant access and ignore any more granular rules that might limit 
 - dev 화면에서 기존 탭(스케쥴·학생관리·출석부·보튜-정산·보티즈-정산) 정상 · 콘솔 오류 0 확인.
   ℹ️ 브리핑 쪽은 웹앱 번들이 바뀌지 않았다(`briefing.js` 를 App.jsx 가 안 쓴다 — 번들 md5 동일).
 
+### 2026-12-19 운영 배포 완료 ✅ (아침 브리핑 에이전트 — 시험 모드로 가동 중)
+
+**회사 PC에서 배포.** 재등록 함수 이동·보안규칙 변경이 포함돼 운영 백업을 먼저 받았다.
+
+| | |
+|---|---|
+| 배포 커밋 | `7b296b7` (main 을 `5935f8e` → `7b296b7` 로 **fast-forward**, 커밋 8개) |
+| 되돌릴 지점 | 태그 **`prod-before-briefing-deploy` = `5935f8e`** (원격에도 올림) |
+| 라이브 번들 | `index-BQG1WKdY.js` → **`index-CA93l9K_.js`** (로컬 빌드와 **바이트까지 동일**, md5 `cbdf7b4d…`) |
+| 보안규칙 | **운영에 배포함** — 룰셋 `55238e8c-1616-45f5-bbd9-ff4ede484643`, 릴리스 `cloud.firestore`, 허용 UID 2개 그대로 |
+| 운영 백업 | 배포 전 `backup/prod-2026-12-19-13-17-09.json` (6,643건 / 61.4MB, `verify-backup` 통과) |
+
+**포함**: 아침 브리핑 예약 함수(매일 한국시간 11시) · 브리핑에 개인일정 포함 ·
+`rotationStartsFor` 를 `domain/rotationStarts.js` 로 이동(결과 동일) · 브리핑 확인을 백업 파일
+입력으로 · 보안규칙 catch-all 변경(agentSecrets·agentLogs 를 클라이언트에서 차단).
+
+**배포 전 확인**: `verify-rules-agent` 660/660(위 항목 참고, 규칙은 그 뒤 변경 0) ·
+eslint src/ 28개·no-undef 0 · build 통과 · badge · deposit · cycle-amount · cycle-cells ·
+free-extra · artist-settlement · briefing 90/90 · briefing-days 1,095일 차이 0일 ·
+billing 기존 차이 그대로(월정산 2건).
+⚠️ `verify-rotation`·`verify-transaction`·`verify-student-edit` 은 **개발DB 읽기 한도로 실행 불가**
+(하루 종일 `Quota exceeded`). 이 배포에서 계산을 건드린 것은 `rotationStartsFor` 이동 하나뿐이고,
+그건 운영 백업으로 학생 53명 재등록 시점을 옛 코드와 대조해 **차이 0건**을 확인해 뒀다.
+
+**배포 후 확인 (운영은 읽기만, 로그인·버튼·입력 안 함)**: HTTP 200 · 로그인 화면 정상 ·
+**콘솔 오류 0** · 탭 제목에 `⚠️운영DB⚠️` 없음. 라이브 번들을 받아 로컬 `dist` 와 md5 비교 → 동일.
+운영 설정(`vt-schedule-12568`)만 있고 개발 설정 0. 번들에 서버 코드·비밀값 문자열
+(`아침 브리핑`·`agentSecrets`·`kapi.kakao.com`·`VT_SERVICE_ACCOUNT_B64`·`firebase-adminsdk`) **전부 0건**.
+
+#### 설정한 것 (docs/agent-setup.md 대로, 2026-12-19)
+
+| | |
+|---|---|
+| 서버가 운영 DB 에 붙는 열쇠 | **브리핑 전용 서비스 계정** `vt-briefing@vt-schedule-12568`, 역할 **Cloud Datastore 사용자** 하나. ⚠️ `key-A.json`(관리자 키)은 **Netlify 에 올리지 않았다** — 로그인 계정·보안규칙·Storage 까지 되는 키라 외부 서비스에 둘 것이 아니다. 실제로 확인: 데이터 읽기·쓰기 ✅ / 규칙 배포·Auth·Storage·export ⛔ |
+| 짱구 ToDo | **키 없음** — 공개 읽기 REST(`CHO_API_KEY` 는 ToDo 앱 번들의 공개값). 관리할 비밀값이 안 늘어난다 |
+| 카카오 앱 | `VTWork 브리핑` (앱 ID 1701972). 로그인 ON · Redirect URI `https://vt-schedule.netlify.app` · 동의항목 [카카오톡 메시지 전송] · Client Secret 사용 |
+| **브리핑 받는 카톡** | **원장 본인 계정 `wlusa2@nate.com`** (동의 화면에서 이 계정으로 승인). 다른 계정으로 바꾸려면 리프레시 토큰을 다시 받아야 한다 |
+| 리프레시 토큰 | 운영 `agentSecrets/kakao` 에 직접 저장(64자, 60일, 매일 쓰이면 자동 연장). → **Netlify 에 `VT_KAKAO_REFRESH_TOKEN` 을 두지 않는다**(서버가 Firestore 를 먼저 본다) |
+| Netlify 환경변수 | `VT_SERVICE_ACCOUNT_B64` · `VT_KAKAO_REST_API_KEY` · `VT_KAKAO_CLIENT_SECRET` (셋 다 **Contains secret values** 체크) + `VT_BRIEFING_DRY_RUN=1` |
+
+⚠️ 비밀값을 **PowerShell 명령줄에 치지 않았다** — PSReadLine 기록에 평문으로 남는다.
+git 에서 제외된 `.kakao.local` 에 적어 두고 읽게 한 뒤 **삭제**했고, 값은 화면 대신 클립보드로만 옮겼다.
+
+#### 토큰 확인 (배포 전, 1회)
+
+`ensureAccessToken` 을 운영 Firestore 에 대고 한 번 돌렸다(발송은 안 함).
+**액세스 토큰 발급 성공(64자)**, 리프레시 토큰은 **교체 안 됨** — 카카오는 만료가 1개월 미만일 때만
+새 값을 주므로 **정상**이고, 저장값은 그대로 유지됐다(저장 로직대로).
+
+#### 시험 모드 실행 (Run now 1회)
+
+```
+agentLogs/2026-12-19 = { status: 'dry-run', messageCount: 2, textLength: 212,
+                         reads: 5431, elapsedMs: 6362, sentCount: 0, error: null,
+                         counts: { lessons 5, personal 1, vocal 3, master 3,
+                                   reregisterWeek 1, warnings 2, todos 0, soon 0 } }
+```
+
+⚠️ **dry-run 은 카카오를 아예 건드리지 않는다** — 코드가 토큰 갱신·발송을 통째로 건너뛰고 글만
+만들어 기록한다. 그래서 '카톡이 실제로 간다' 는 증명이 아니다. 위 토큰 확인을 따로 한 이유가 이것이다.
+
+- 읽기 **5,431건**, **6.4초** (예약 함수 제한 30초 대비 여유).
+- 같은 날짜를 운영 백업으로 다시 만들어 보니 **집계 9개 항목이 전부 일치**했다(본문 길이는 이름을
+  가린 미리보기라 205자). → 함수가 만든 글과 같은 글이다.
+- **같은 날 두 번은 안 보낸다.** 성공(`sent`)한 날에 Run now 를 또 눌러도 건너뛴다.
+  일부러 다시 보내려면 `agentLogs/그날짜` 를 지운다.
+
+#### 예약 등록 — 코드상으로는 맞다 (화면 확인은 원장님 몫)
+
+`netlify.toml` 의 `[functions."daily-briefing"] schedule` 과 함수의 `export const config` 가
+**둘 다 `0 2 * * *`**(= 한국시간 11시)로 같다. Run now 가 돌았으니 함수 자체는 배포됐다.
+⚠️ 다만 이 PC에 **Netlify CLI·토큰이 없어** 'Scheduled' 로 등록됐는지는 클로드가 확인하지 못했다.
+Netlify → Functions 목록에서 눈으로 볼 것.
+
+#### 남은 일
+
+1. **`VT_BRIEFING_DRY_RUN` 을 지우고 재배포** → Run now → 카톡 수신 확인. (환경변수를 바꾸면
+   **반드시 재배포**해야 적용된다 — Netlify 공식 문서) 아직 안 했다. 지우기 전에는 카톡이 안 간다.
+2. 개발DB 읽기 한도가 풀리면 `verify-rotation`·`verify-transaction`·`verify-student-edit`,
+   테스트 상담일지 `consultations/ZZ-TEST-CONSULT` 삭제 확인, dev 화면 탭 확인.
+3. ℹ️ `Downloads` 에 있던 **`votiz-acc` 관리자 키 파일은 삭제했다**(키 ID `9c922e9f…` 확인 후).
+   ⚠️ **파일만 지운 것이고 키 자체는 폐기되지 않았다** — 완전히 없애려면 `votiz-acc` 프로젝트
+   콘솔의 서비스 계정 [키] 탭에서 그 키를 삭제해야 한다. 아직 안 했다.
+4. 클립보드 기록(Win+V)은 켜져 있다. 비밀값을 복사한 날에는 **[모두 지우기]** 할 것.
+
 ### 다음 단계
 
 0. **8월 첫주: 전영림 재등록 버튼 관찰** (위 2026-07-31 항목) — 첫수업이 8/6보다 늦으면 버튼 잘못 뜸.
