@@ -20,6 +20,7 @@ dist-ssr
 key-A.json
 key-B.json
 key-C.json
+key-*.json          # 브리핑 전용 키 등 (key-briefing.json)
 *serviceAccount*.json
 firebase-adminsdk*.json
 

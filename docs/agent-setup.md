@@ -42,30 +42,67 @@ Netlify 예약 함수  daily-briefing
 
 ## 1. 준비물 3가지
 
-1. **Firebase 서비스 계정 키** — 서버가 운영 DB 를 읽기 위한 열쇠 (회사 PC 의 `key-A.json`)
+1. **브리핑 전용 서비스 계정 키** — 서버가 운영 DB 를 읽기 위한 열쇠. **새로 만듭니다.**
+   (회사 PC 의 `key-A.json` 은 **쓰지 않습니다** — 2단계 참고)
 2. **카카오 개발자 앱** — REST API 키 · 클라이언트 시크릿 · 리프레시 토큰
 3. **Netlify 환경변수** — 위 값들을 서버에 안전하게 넣는 곳
+
+> ℹ️ **짱구 ToDo(cho-works)용 키는 필요 없습니다.** 거기는 공개 읽기라서 ToDo 앱 번들에
+> 그대로 박혀 있는 공개 API 키로 **REST 읽기만** 합니다(`readData.js` 의 `CHO_API_KEY`).
+> 새로 관리할 비밀값이 하나도 늘지 않습니다.
 
 > ⚠️ **1·2 는 비밀번호와 같습니다.** 저장소(git)·카톡·메일에 절대 올리지 마세요.
 > 전부 Netlify 환경변수로만 넣습니다. 코드에는 한 글자도 안 들어갑니다.
 
 ---
 
-## 2. Firebase 서비스 계정 키를 한 줄로 바꾸기
+## 2. 브리핑 전용 서비스 계정 만들기
 
-회사 PC 에 이미 `key-A.json`(운영 키)이 있습니다. 그대로는 환경변수에 못 넣어서
-(줄바꿈이 들어 있어 깨집니다) **base64 라는 한 줄짜리 글자**로 바꿉니다.
+⚠️ **회사 PC 의 `key-A.json` 을 쓰면 안 됩니다.** 그건 Firebase 관리자 키라서
+**로그인 계정 만들기·지우기, 보안 규칙 배포, Storage** 까지 전부 됩니다. 브리핑은
+데이터를 읽고 문서 두 개를 쓰는 게 전부인데, 그 열쇠를 외부 서비스(Netlify)에 올려
+두면 혹시 새 나갔을 때 피해가 앱 전체로 번집니다.
+→ **데이터만 읽고 쓸 수 있는 전용 계정을 새로 만들어** 그 키를 올립니다.
 
+### 2-1. 계정 만들기
+
+[console.cloud.google.com](https://console.cloud.google.com) 에서 **위쪽 프로젝트 선택**을
+**`vt-schedule-12568`**(운영)으로 맞춘 뒤:
+
+1. 왼쪽 메뉴 **[IAM 및 관리자] > [서비스 계정]** → 위쪽 **[+ 서비스 계정 만들기]**
+2. **서비스 계정 이름**: `vt-briefing` (설명은 `아침 브리핑 예약 함수` 정도)
+   → **[만들고 계속하기]**
+3. **이 서비스 계정에 프로젝트에 대한 액세스 권한 부여** 에서 역할 하나만 고릅니다:
+   **[Cloud Datastore 사용자]** (영문 `Cloud Datastore User`)
+   → **[계속]** → **[완료]**
+
+> 왜 이 역할인가: Firestore 데이터를 **읽고 쓰는 것만** 됩니다. 로그인 계정(Authentication)·
+> 보안 규칙·Storage·백업/가져오기는 **안 됩니다.** Firestore 는 IAM 으로 '이 컬렉션만'
+> 식의 제한은 못 걸기 때문에, 읽기+쓰기가 필요한 이상 이게 가장 좁은 역할입니다.
+
+### 2-2. 키 내려받기
+
+1. 목록에서 방금 만든 `vt-briefing@vt-schedule-12568.iam.gserviceaccount.com` 클릭
+2. 위쪽 **[키]** 탭 → **[키 추가] > [새 키 만들기]** → **JSON** → **[만들기]**
+3. 파일이 내려받아집니다. **프로젝트 폴더에 `key-briefing.json` 이라는 이름으로** 옮겨 두세요
+   (`.gitignore` 에 들어 있어 git 에 올라가지 않습니다).
+
+### 2-3. 한 줄로 바꾸기
+
+그대로는 환경변수에 못 넣어서(줄바꿈이 들어 있어 깨집니다) **base64 라는 한 줄짜리 글자**로 바꿉니다.
 PowerShell 에서:
 
 ```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\Users\USER\voicetuning-schedule\key-A.json")) | Set-Clipboard
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\Users\USER\voicetuning-schedule\key-briefing.json")) | Set-Clipboard
 ```
 
 클립보드에 복사됩니다(약 3,200자). 이 값이 `VT_SERVICE_ACCOUNT_B64` 입니다.
 
-> 키 파일이 없다면: Firebase 콘솔 → ⚙️ **프로젝트 설정** → **서비스 계정** →
-> **새 비공개 키 생성** → 내려받은 JSON 으로 위 명령을 실행하세요.
+> 📌 Netlify 에 넣고 나면 **PC 의 `key-briefing.json` 은 지워도 됩니다**(필요하면 키를 다시
+> 만들면 됩니다). 남겨 두려면 git 에 안 올라가는 그 자리에 그대로 두세요.
+>
+> 📌 혹시 이 키가 샜다고 의심되면: 2-2 의 **[키]** 탭에서 그 키를 **삭제**하고 새로 만들어
+> Netlify 값만 바꾸면 끝입니다. 앱·데이터는 건드릴 필요가 없습니다.
 
 ---
 
@@ -287,6 +324,10 @@ npm run briefing-preview
 
 - 서비스 계정 키·카카오 키·토큰은 **코드와 저장소에 들어 있지 않습니다.**
   전부 Netlify 환경변수와 Firestore 전용 문서에만 있습니다.
+- Netlify 에 올리는 키는 **브리핑 전용 계정**(`vt-briefing@...`, 역할 `Cloud Datastore 사용자`)
+  입니다. 관리자 키 `key-A.json` 은 **올리지 않습니다** — 그 키는 로그인 계정·보안 규칙·Storage
+  까지 되므로 외부 서비스에 두면 안 됩니다. 전용 계정은 **Firestore 데이터만** 읽고 씁니다.
+- 짱구 ToDo 는 공개 읽기 REST 라 **키가 없습니다**(관리할 비밀값이 안 늘어납니다).
 - `agentSecrets` / `agentLogs` 는 보안 규칙에서 **클라이언트 접근을 전부 막았습니다.**
   원장 계정으로 웹앱에 로그인해도 못 읽습니다. 서버는 Admin SDK 라 규칙을 거치지 않습니다.
   - ⚠️ Firestore 규칙은 권한이 **더해지는(OR)** 구조라, 막으려면 맨 아래 catch-all
