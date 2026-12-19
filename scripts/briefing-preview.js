@@ -19,7 +19,7 @@
 import fs from 'fs';
 import { readTodos } from '../netlify/functions/_lib/readData.js';
 import { loadAcademyFile, resolveAcademyFile } from './lib/briefingData.js';
-import { buildBriefing, splitMessages, kstDateString, BRIEFING_CONFIG } from '../src/domain/briefing.js';
+import { buildBriefing, finalizeMessages, kstDateString, BRIEFING_CONFIG } from '../src/domain/briefing.js';
 
 const args = process.argv.slice(2);
 const argOf = (name) => args.find((x) => x.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
@@ -105,16 +105,23 @@ const brief = buildBriefing({
 });
 const buildMs = Date.now() - t1;
 
-const text = warning ? `${brief.text}\n\n⚠️ ${warning}` : brief.text;
-const messages = splitMessages(text);
+const bodies = brief.messages.slice();
+if (warning) bodies[bodies.length - 1] += `\n\n⚠️ ${warning}`;
+const text = bodies.join('\n\n');
+const messages = finalizeMessages(bodies);
 
-console.log('─'.repeat(52));
-console.log(text);
+const LIMIT = BRIEFING_CONFIG.KAKAO_TEXT_LIMIT;
+bodies.forEach((m, i) => {
+    console.log('─'.repeat(52));
+    console.log(`${i + 1}건째 (${m.length}자${m.length > LIMIT ? ` — ${LIMIT}자가 넘어 나눠 보냅니다` : ''})`);
+    console.log('─'.repeat(52));
+    console.log(m);
+});
 console.log('─'.repeat(52));
 
-console.log(`\n■ 카카오 분할 (한 건 최대 ${BRIEFING_CONFIG.KAKAO_TEXT_LIMIT}자)`);
+console.log(`\n■ 실제로 보내는 건수 ${messages.length} (한 건 최대 ${LIMIT}자)`);
 messages.forEach((m, i) => {
-    const over = m.length > BRIEFING_CONFIG.KAKAO_TEXT_LIMIT ? '  ⛔ 초과!' : '';
+    const over = m.length > LIMIT ? '  ⛔ 초과!' : '';
     console.log(`  ${i + 1}) ${String(m.length).padStart(3)}자${over}`);
 });
 

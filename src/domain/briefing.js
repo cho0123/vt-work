@@ -19,13 +19,18 @@ const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 export const BRIEFING_CONFIG = {
     /** '곧 재등록' 으로 알릴 결제 경과일 범위. 결제일 다음날이 1일째다. */
     SOON_FROM: 25,
-    SOON_TO: 28,
+    SOON_TO: 30,
     /** 카카오 '나에게 보내기' 텍스트 템플릿의 글자 수 상한(공식 문서: 최대 200자). */
     KAKAO_TEXT_LIMIT: 200,
     /** 한 번에 보낼 메시지 수 상한. 넘으면 잘라내고 '…더 있음' 을 붙인다. */
     MAX_MESSAGES: 8,
     /** 점검 항목마다 적을 최대 줄 수(길어지면 메시지가 폭발한다). */
     MAX_WARN_ITEMS: 4,
+    /**
+     * 항상 보내는 메시지 묶음의 수. 1건째 '수업', 2건째 '재등록 · 할일'.
+     * ⚠️ 한 건이 200자를 넘는 날에만 **그 건을** 줄 단위로 나눈다(순서 유지).
+     */
+    MESSAGE_GROUPS: 2,
 };
 
 // ── 날짜 도우미 (전부 순수) ──────────────────────────────────────
@@ -102,19 +107,22 @@ function isPostponed(s) {
     return s.status === 'reschedule' || s.status === 'reschedule_assigned';
 }
 
-/** 수업 한 건의 꼬리표. 예: '(하프)', '[무료]' */
+/**
+ * 수업 한 건의 꼬리표 — 괄호 한 묶음으로 짧게. 예: ' (하프)', ' (30분,무료)'
+ * 판정은 전부 기존 규칙 그대로다(isMasterSched / isFreeExtra / memo / status).
+ */
 function tagOf(s) {
     const t = [];
     if (isMasterSched(s)) {
-        if (s.masterType === '30' || s.masterType === 'half') t.push('30');
+        if (s.masterType === '30' || s.masterType === 'half') t.push('30분');
     } else if (s.vocalType === 'half') t.push('하프');
-    else if (s.vocalType === '30') t.push('30');
-    let out = t.length ? `(${t.join(',')})` : '';
-    if (isFreeExtra(s)) out += '[무료]';
-    else if (s.memo === '추가수업') out += '[추가]';
-    else if (s.memo === '당겨오기') out += '[당겨]';
-    if (s.status === 'absent') out += '[결석]';
-    return out;
+    else if (s.vocalType === '30') t.push('30분');
+    if (isFreeExtra(s)) t.push('무료');
+    else if (s.memo === '추가수업') t.push('추가');
+    else if (s.memo === '당겨오기') t.push('당겨');
+    else if (typeof s.memo === 'string' && s.memo.startsWith('보강')) t.push('보강');
+    if (s.status === 'absent') t.push('결석');
+    return t.length ? ` (${t.join(',')})` : '';
 }
 
 // ── 그 날짜에 화면에 보이는 일정 ────────────────────────────────
@@ -217,63 +225,51 @@ export function buildBriefing({
     const cfg = BRIEFING_CONFIG;
     const monday = mondayOf(today);
     const sunday = addDays(monday, 6);
-    const nextSunday = addDays(monday, 13);
 
     const studentById = new Map(students.map((s) => [s.id, s]));
 
     // 회차·재등록이 쓰는 목록 — App.jsx 의 attSchedulesByStudent 와 같은 기준(완료·결석, 무료 제외).
     const attByStudent = new Map();
-    // 사이클 금액이 쓰는 목록 — App.jsx 의 moneySchedsByStudent 와 같은 기준(+ 아직 안 한 예정).
-    const moneyByStudent = new Map();
     for (const s of schedules) {
         if (!s.studentId || !s.date || s.date === 'FIXED') continue;
         if (isFreeExtra(s)) continue;
-        const done = s.status === 'completed' || s.status === 'absent';
-        if (done) {
-            const a = attByStudent.get(s.studentId);
-            if (a) a.push(s);
-            else attByStudent.set(s.studentId, [s]);
-        }
-        const planned = !s.status && s.date >= today;
-        if (done || planned) {
-            const a = moneyByStudent.get(s.studentId);
-            if (a) a.push(s);
-            else moneyByStudent.set(s.studentId, [s]);
-        }
+        if (s.status !== 'completed' && s.status !== 'absent') continue;
+        const a = attByStudent.get(s.studentId);
+        if (a) a.push(s);
+        else attByStudent.set(s.studentId, [s]);
     }
 
-    const sections = [];
-
-    // ① 오늘 일정 — 발성/마스터 칸별로, **수업과 개인일정을 섞어** 시간순.
-    //    목록은 스케쥴 화면과 같다(고정 개인일정·취소 판정 포함). 줄 앞 숫자는 그 줄의 건수다.
+    // ── 1건째: 오늘 수업 ────────────────────────────────────────
+    // 목록은 스케쥴 화면과 같다(고정 개인일정·취소 판정 포함).
+    // 칸 안에서는 **개인일정 먼저(시간순), 그 다음 레슨(시간순)**.
     const todayItems = visibleSchedulesOn({ date: today, schedules, cancellations }).filter(
         (s) => !isPostponed(s),
     );
     const consultIds = new Set(consultations.map((c) => c.scheduleId).filter(Boolean));
     const nameOf = (s) => studentById.get(s.studentId)?.name || s.studentName || '?';
-    const fmtOne = (s) =>
+    const byTime = (a, b) => String(a.time || '').localeCompare(String(b.time || ''));
+    const lineOf = (s) =>
         isLesson(s)
-            ? `${s.time || '??:??'} ${nameOf(s)}${tagOf(s)}`
-            : `${s.time || '??:??'} [개인]${personalLabel(s)}${consultIds.has(s.id) ? '📝' : ''}`;
-    const fmtList = (list) => list.map(fmtOne).join(' · ');
-    const todayLessons = todayItems.filter(isLesson);
-    const todayPersonal = todayItems.filter((s) => !isLesson(s));
-    const vocalToday = todayItems.filter((s) => !isMasterSched(s));
-    const masterToday = todayItems.filter((s) => isMasterSched(s));
-    const lessonLines = [];
-    if (vocalToday.length) lessonLines.push(`· 발성 ${vocalToday.length} | ${fmtList(vocalToday)}`);
-    if (masterToday.length) lessonLines.push(`· 마스터 ${masterToday.length} | ${fmtList(masterToday)}`);
-    if (!lessonLines.length) lessonLines.push('· 없음');
-    sections.push({
-        key: 'lessons',
-        title: todayPersonal.length
-            ? `오늘 수업 ${todayLessons.length} · 개인 ${todayPersonal.length}`
-            : `오늘 수업 ${todayLessons.length}`,
-        lines: lessonLines,
-    });
+            ? `- ${s.time || '??:??'} ${nameOf(s)}${tagOf(s)}`
+            : `- [개인] ${s.time || '??:??'} ${personalLabel(s)}${consultIds.has(s.id) ? '📝' : ''}`;
 
-    // ② 재등록 — 오늘 / 이번주 / 곧(결제 N일째)
-    //    판정은 화면 배지와 **같은 함수**(rotationStartsFor)이고, 월정산·아티스트는 제외한다.
+    const gridBlock = (label, items) => {
+        const personal = items.filter((s) => !isLesson(s)).sort(byTime);
+        const lessons = items.filter(isLesson).sort(byTime);
+        const rows = [...personal, ...lessons].map(lineOf);
+        return [`[${label}]`, ...(rows.length ? rows : ['- 없음'])];
+    };
+
+    const masterItems = todayItems.filter(isMasterSched);
+    const vocalItems = todayItems.filter((s) => !isMasterSched(s));
+    const masterLessons = masterItems.filter(isLesson).length;
+    const vocalLessons = vocalItems.filter(isLesson).length;
+    const lessonLines = [...gridBlock('마스터', masterItems), '', ...gridBlock('발성', vocalItems)];
+    const lessonTitle = `🎤 ${mmddDow(today)} 오늘 수업 : 마스터 ${masterLessons}, 발성 ${vocalLessons}`;
+    const sections = [{ key: 'lessons', title: lessonTitle, lines: lessonLines }];
+
+    // ── 2건째: 재등록 · 할일 ────────────────────────────────────
+    // 재등록 판정은 화면 배지와 **같은 함수**(rotationStartsFor)이고, 월정산·아티스트는 제외한다.
     const latestPayDate = new Map();
     for (const p of payments) {
         const d = String(p.paymentDate || p.targetDate || '').replace(/\./g, '-').slice(0, 10);
@@ -282,7 +278,7 @@ export function buildBriefing({
         if (!cur || d > cur) latestPayDate.set(p.studentId, d);
     }
 
-    const regToday = [];
+    let regTodayCount = 0;
     const regWeek = [];
     const regSoon = [];
     for (const st of students) {
@@ -290,68 +286,67 @@ export function buildBriefing({
         if (st.isActive === false) continue;
         const starts = rotationStartsFor(st, attByStudent);
         for (const d of starts) {
-            if (d === today) regToday.push(st.name);
-            else if (d >= monday && d <= sunday) regWeek.push(`${st.name}(${mmdd(d)})`);
+            if (d >= monday && d <= sunday) {
+                regWeek.push({ d, line: `- 이번주: ${st.name} (${mmdd(d)})` });
+                if (d === today) regTodayCount += 1;
+            }
         }
-        if (starts.has(today)) continue; // 이미 오늘 떴으면 '곧' 로는 안 적는다
+        if (starts.has(today)) continue; // 이미 이번주로 떴으면 '결제 N일째' 로는 또 안 적는다
         const pay = latestPayDate.get(st.id);
         if (!pay) continue;
         const nth = daysBetween(pay, today); // 결제일 다음날 = 1일째
-        if (nth >= cfg.SOON_FROM && nth <= cfg.SOON_TO) regSoon.push(`${st.name} ${nth}일째`);
+        if (nth >= cfg.SOON_FROM && nth <= cfg.SOON_TO) {
+            regSoon.push({ nth, line: `- 결제 ${nth}일째: ${st.name} (최종결제 ${mmdd(pay)})` });
+        }
     }
-    const regLines = [];
-    if (regToday.length) regLines.push(`· 오늘 ${regToday.join(' · ')}`);
-    if (regWeek.length) regLines.push(`· 이번주 ${regWeek.join(' · ')}`);
-    if (regSoon.length) regLines.push(`· 곧 ${regSoon.join(' · ')}`);
-    if (!regLines.length) regLines.push('· 없음');
-    sections.push({ key: 'reregister', title: '재등록', lines: regLines });
+    regWeek.sort((a, b) => a.d.localeCompare(b.d));
+    regSoon.sort((a, b) => b.nth - a.nth); // 오래된 결제부터
+    const regLines = [...regWeek.map((r) => r.line), ...regSoon.map((r) => r.line)];
+    sections.push({ key: 'reregister', title: '재등록', lines: regLines.length ? regLines : ['- 없음'] });
 
-    // ③ 오늘 할일 (짱구 ToDo — 완료된 것은 뺀다)
-    const todayTodos = todos.filter((t) => !t.isCompleted && t.targetDate === today);
-    const todoLines = todayTodos.length ? todayTodos.map((t) => `· ${t.text}`) : ['· 없음'];
-    sections.push({ key: 'todos', title: `할일 ${todayTodos.length}`, lines: todoLines });
+    // 할일 — 짱구 ToDo 의 **단기(short)·미완료**만. 날짜 없는 할일은 넣지 않는다.
+    // 단기 판정은 ToDo 앱과 같다(scheduleType 이 'long' 이 아니면 단기 — 필드 없는 옛 할일 포함).
+    const shortOpen = todos.filter((t) => !t.isCompleted && t.scheduleType !== 'long');
+    const todayTodos = shortOpen.filter((t) => t.targetDate === today);
+    const overdueTodos = shortOpen
+        .filter((t) => t.targetDate && t.targetDate < today)
+        .sort((a, b) => String(a.targetDate).localeCompare(String(b.targetDate)));
+    const todoLines = [
+        ...todayTodos.map((t) => `- 오늘: ${t.text}`),
+        ...overdueTodos.map((t) => `- 지난 할일: ${mmdd(t.targetDate)} ${t.text}`),
+    ];
+    sections.push({ key: 'todos', title: '할일', lines: todoLines.length ? todoLines : ['- 없음'] });
 
-    // ④ 점검 — 이번주 + 다음주
-    const warnings = collectWarnings({
-        from: monday,
-        to: nextSunday,
-        students,
-        studentById,
-        schedules,
-        moneyByStudent,
-        maxItems: cfg.MAX_WARN_ITEMS,
-    });
-    sections.push({
-        key: 'warnings',
-        title: `점검 ${warnings.length}`,
-        lines: warnings.length ? warnings.map((w) => `· ${w}`) : ['· 없음'],
-    });
-
-    const text = [`🎤 ${mmddDow(today)} 아침 브리핑`, '']
-        .concat(sections.flatMap((s) => [`■ ${s.title}`, ...s.lines, '']))
-        .join('\n')
-        .trim();
+    // 메시지는 **항상 2건**이다. 길면 보낼 때 그 건만 줄 단위로 나눈다(finalizeMessages).
+    const messages = [
+        [lessonTitle, '', ...lessonLines].join('\n'),
+        ['■ 재등록', ...sections[1].lines, '', '■ 할일', ...sections[2].lines].join('\n'),
+    ];
 
     return {
-        text,
+        text: messages.join('\n\n'),
+        messages,
         sections,
         counts: {
-            lessons: todayLessons.length,
-            personal: todayPersonal.length,
-            // 발성/마스터 칸의 **건수**(수업 + 개인일정) — 화면에 보이는 줄 수와 같다.
-            vocal: vocalToday.length,
-            master: masterToday.length,
-            reregisterToday: regToday.length,
+            // 수업 수는 **레슨만** 센다(제목의 숫자와 같다). 개인일정은 personal 로 따로.
+            lessons: masterLessons + vocalLessons,
+            personal: todayItems.filter((s) => !isLesson(s)).length,
+            master: masterLessons,
+            vocal: vocalLessons,
+            reregisterToday: regTodayCount,
             reregisterWeek: regWeek.length,
             soon: regSoon.length,
             todos: todayTodos.length,
-            warnings: warnings.length,
+            todosOverdue: overdueTodos.length,
         },
     };
 }
 
 /**
- * 이번주·다음주 점검. 전부 '표시만' 하고 데이터는 건드리지 않는다.
+ * 이번주·다음주 점검.
+ *
+ * ⚠️ 2026-12-19 부터 **브리핑 본문에는 넣지 않는다**(사용자 요청). 함수는 남겨 둔다 —
+ *    미리보기·검증에서 쓰고, 다시 넣고 싶으면 buildBriefing 에서 부르기만 하면 된다. 전부 '표시만' 하고 데이터는 건드리지 않는다.
  * 각 항목은 기존 판정 규칙을 그대로 쓴다.
  */
 export function collectWarnings({
@@ -500,4 +495,28 @@ export function splitMessages(text, limit = BRIEFING_CONFIG.KAKAO_TEXT_LIMIT, ma
         // 번호와 꼬리말 자리를 **먼저** 떼어 둔다. 안 그러면 마지막에 잘려 안내가 사라진다.
         return prefix + c.slice(0, Math.max(0, limit - prefix.length - tail.length)) + tail;
     });
+}
+
+
+/**
+ * 보낼 메시지 목록을 만든다. **항상 2건**(수업 / 재등록·할일)이고,
+ * 한 건이 200자를 넘는 날에만 **그 건만** 줄 단위로 나눠 순서대로 이어 보낸다.
+ *
+ * ⚠️ 카카오 기본 템플릿 중 더 긴 글을 담을 수 있는 것은 없다(공식 문서 확인 2026-12-19):
+ *    텍스트 템플릿 `text` 가 최대 200자이고, 리스트 템플릿 `header_title` 도 같은 200자다.
+ *    피드·커머스·위치·캘린더의 제목/설명에는 글자 수가 아예 안 적혀 있고 '최대 4줄 표시' 같은
+ *    줄 수 제한만 있어 더 담긴다는 보장이 없다. 그래서 텍스트 템플릿 + 줄 단위 분할을 쓴다.
+ */
+export function finalizeMessages(
+    messages,
+    limit = BRIEFING_CONFIG.KAKAO_TEXT_LIMIT,
+    maxMessages = BRIEFING_CONFIG.MAX_MESSAGES,
+) {
+    const list = Array.isArray(messages) ? messages : [messages];
+    const out = [];
+    for (const m of list) {
+        if (String(m).trim() === '') continue;
+        out.push(...splitMessages(m, limit, maxMessages));
+    }
+    return out.slice(0, maxMessages);
 }

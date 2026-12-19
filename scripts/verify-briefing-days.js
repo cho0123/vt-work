@@ -21,7 +21,7 @@ import path from 'path';
 import { ROOT } from './lib/common.js';
 import { loadAcademyFile, resolveAcademyFile } from './lib/briefingData.js';
 import { fixedScheduleOccursOn, fixedOriginalDateOn } from '../src/domain/fixedRecurrence.js';
-import { visibleSchedulesOn, buildBriefing, splitMessages, BRIEFING_CONFIG } from '../src/domain/briefing.js';
+import { visibleSchedulesOn, buildBriefing, finalizeMessages, BRIEFING_CONFIG } from '../src/domain/briefing.js';
 
 const args = process.argv.slice(2);
 const fileArg = args.find((a) => a.startsWith('--file='))?.slice(7);
@@ -60,6 +60,8 @@ let days = 0;
 let diff = 0;
 let daysWithFixed = 0;
 let over200 = 0;
+const groupOver = [];
+const groupMax = [];
 let maxLen = 0;
 let maxMsgs = 0;
 let personalDays = 0;
@@ -98,7 +100,11 @@ for (const d = new Date(FROM); d <= TO; d.setDate(d.getDate() + 1)) {
 
     // 덤 — 그 날 브리핑이 카카오 200자 상한을 넘지 않는가
     const brief = buildBriefing({ today: date, students, schedules, payments, cancellations, consultations });
-    const msgs = splitMessages(brief.text);
+    const msgs = finalizeMessages(brief.messages);
+    brief.messages.forEach((m, i) => {
+        if (m.length > BRIEFING_CONFIG.KAKAO_TEXT_LIMIT) groupOver[i] = (groupOver[i] || 0) + 1;
+        groupMax[i] = Math.max(groupMax[i] || 0, m.length);
+    });
     const longest = Math.max(...msgs.map((m) => m.length));
     if (longest > BRIEFING_CONFIG.KAKAO_TEXT_LIMIT) over200 += 1;
     maxLen = Math.max(maxLen, longest);
@@ -113,6 +119,10 @@ console.log(`백업 ${academy.source} · ${days}일 대조 (2025-01-01 ~ 2027-12
 console.log(`  고정일정이 보이는 날 ${daysWithFixed}일 · 개인일정 있는 날 ${personalDays}일(총 ${personalItems}건)`);
 console.log(`  ${diff === 0 ? '✅' : '❌'} 화면과 다른 날 ${diff}일`);
 samples.forEach((s) => console.log('     ', s));
-console.log(`  ${over200 === 0 ? '✅' : '❌'} 카카오 200자 초과 ${over200}건 · 최장 ${maxLen}자 · 최대 ${maxMsgs}건/일`);
+console.log(`  ${over200 === 0 ? '✅' : '❌'} 보낸 건 중 200자 초과 ${over200}건 · 최장 ${maxLen}자 · 최대 ${maxMsgs}건/일`);
+console.log(
+    `  묶음별 200자 초과 날짜 수 — 1건째(수업) ${groupOver[0] || 0}일(최장 ${groupMax[0] || 0}자)` +
+        ` · 2건째(재등록·할일) ${groupOver[1] || 0}일(최장 ${groupMax[1] || 0}자)`,
+);
 
 process.exit(diff === 0 && over200 === 0 ? 0 : 1);

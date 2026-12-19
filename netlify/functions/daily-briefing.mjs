@@ -16,7 +16,7 @@
 import { getDb } from './_lib/firebaseAdmin.js';
 import { readAcademy, readTodos, MAX_READS } from './_lib/readData.js';
 import { ensureAccessToken, sendAll } from './_lib/kakao.js';
-import { buildBriefing, splitMessages, kstDateString } from '../../src/domain/briefing.js';
+import { buildBriefing, finalizeMessages, kstDateString } from '../../src/domain/briefing.js';
 
 /**
  * 오늘 몫을 선점한다. 이미 '보냄' 으로 끝난 날이면 아무것도 하지 않는다.
@@ -72,8 +72,11 @@ export default async () => {
             cancellations: academy.cancellations,
             consultations: academy.consultations,
         });
-        const text = warning ? `${brief.text}\n\n⚠️ ${warning}` : brief.text;
-        const messages = splitMessages(text);
+        // 메시지는 항상 2건(수업 / 재등록·할일). 할일을 못 읽었으면 2건째에 경고를 붙인다.
+        const bodies = brief.messages.slice();
+        if (warning) bodies[bodies.length - 1] += `\n\n⚠️ ${warning}`;
+        const text = bodies.join('\n\n');
+        const messages = finalizeMessages(bodies);
 
         let sent = 0;
         if (dryRun) {
