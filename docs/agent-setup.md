@@ -109,7 +109,7 @@ PowerShell 에서:
 ## 3. 카카오 개발자 앱 설정
 
 [developers.kakao.com](https://developers.kakao.com) 에 카카오 계정으로 로그인 →
-**내 애플리케이션** 에서 앱을 만들거나 기존 앱을 엽니다.
+맨 위 메뉴 **[앱]**(예전 이름 '내 애플리케이션') 에서 앱을 만들거나 기존 앱을 엽니다.
 
 > 아래 대괄호 `[ ]` 안은 화면에 그대로 보이는 메뉴 이름입니다(공식 문서 기준).
 > 카카오가 화면을 종종 바꾸므로, 이름이 다르면 비슷한 메뉴를 찾아보시고 알려주세요.
@@ -156,23 +156,62 @@ PowerShell 에서:
 '리프레시 토큰'은 서버가 매일 카카오에 자기를 증명하는 **긴 수명 열쇠**입니다.
 **한 번만** 받으면 되고, 그 뒤로는 서버가 알아서 연장합니다.
 
-회사 PC 의 PowerShell 에서 (프로젝트 폴더에서):
+### 4-1. 비밀값을 '임시 파일' 에 적는다 (명령줄에 치지 않는다)
 
-```powershell
-$env:VT_KAKAO_REST_API_KEY="여기에 REST API 키"; $env:VT_KAKAO_CLIENT_SECRET="여기에 클라이언트 시크릿"; node scripts/kakao-token.js --url
+⚠️ PowerShell 명령줄에 비밀값을 직접 치면 **PSReadLine 기록 파일**
+(`%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`)에
+**평문으로 남습니다.** 그래서 파일에 적어 두고 그 파일을 읽게 합니다.
+
+프로젝트 폴더에 **`.kakao.local`** 이라는 파일을 만들어 이렇게 적습니다
+(`.gitignore` 의 `*.local` 에 걸려 **git 에 안 올라갑니다**):
+
+```
+VT_KAKAO_REST_API_KEY=여기에 REST API 키
+VT_KAKAO_CLIENT_SECRET=여기에 Client Secret
 ```
 
-화면에 나온 주소를 브라우저에 붙여넣고 **카카오 로그인 → 동의**.
-그러면 `https://vt-schedule.netlify.app?code=XXXXXXXX` 로 돌아옵니다.
-주소창의 `code=` 뒤 글자를 복사해서:
+### 4-2. 동의 주소 열기
 
 ```powershell
-node scripts/kakao-token.js --code=복사한값
+Get-Content .kakao.local | ForEach-Object { $kv = $_ -split '=', 2; if ($kv.Count -eq 2) { [Environment]::SetEnvironmentVariable($kv[0].Trim(), $kv[1].Trim()) } }
+$url = (node scripts/kakao-token.js --url | Select-String '^https://kauth').ToString()
+Start-Process $url
 ```
 
-출력된 긴 글자가 `VT_KAKAO_REFRESH_TOKEN` 입니다.
+브라우저가 열리면 **카카오 로그인 → 동의**.
+⚠️ 주소를 화면에 찍지 않는 이유: 그 주소 안에 **REST API 키가 들어 있습니다.**
 
-> `code` 는 **한 번 쓰면 끝**이고 몇 분이면 만료됩니다. 실패하면 처음부터 다시 하세요.
+### 4-3. code 를 임시 파일에 붙여넣기
+
+동의하면 `https://vt-schedule.netlify.app?code=XXXXXXXX` 로 돌아옵니다.
+주소창의 `code=` 뒤 글자를 복사해 **`.kakao.local` 에 한 줄 더** 적습니다:
+
+```
+VT_KAKAO_CODE=복사한값
+```
+
+> `code` 는 **한 번 쓰면 끝**이고 몇 분이면 만료됩니다. 실패하면 4-2 부터 다시 하세요.
+
+### 4-4. 토큰 받기
+
+```powershell
+Get-Content .kakao.local | ForEach-Object { $kv = $_ -split '=', 2; if ($kv.Count -eq 2) { [Environment]::SetEnvironmentVariable($kv[0].Trim(), $kv[1].Trim()) } }
+$out = node scripts/kakao-token.js "--code=$env:VT_KAKAO_CODE"
+($out | Where-Object { $_ -match '^[A-Za-z0-9_-]{20,}$' }) | Set-Clipboard
+"클립보드에 토큰을 넣었습니다 (화면에는 안 찍습니다)"
+```
+
+토큰이 **클립보드에만** 들어갑니다. 바로 5단계로 가서 Netlify 에 붙여넣으세요.
+
+### 4-5. 끝나면 임시 파일을 지운다
+
+```powershell
+Remove-Item .kakao.local
+```
+
+⚠️ **클립보드 기록(Win+V)도 지우세요** — Win+V → **[모두 지우기]**,
+또는 **설정 > 시스템 > 클립보드 > 클립보드 데이터 지우기**.
+비밀값을 복사한 날에는 꼭 하세요.
 
 ---
 
@@ -181,16 +220,22 @@ node scripts/kakao-token.js --code=복사한값
 [app.netlify.com](https://app.netlify.com) → 해당 사이트 →
 **Site configuration** → **Environment variables** → **Add a variable**.
 
-| 이름 | 값 | 필수 |
-|---|---|---|
-| `VT_SERVICE_ACCOUNT_B64` | 2단계에서 복사한 한 줄 | ✅ |
-| `VT_KAKAO_REST_API_KEY` | 3-1 의 REST API 키 | ✅ |
-| `VT_KAKAO_CLIENT_SECRET` | 3-1 의 클라이언트 시크릿 | 시크릿이 [ON] 이면 ✅ |
-| `VT_KAKAO_REFRESH_TOKEN` | 4단계에서 받은 값 | 첫 실행 때만 |
-| `VT_APP_URL` | `https://vt-schedule.netlify.app` | 선택(기본값 동일) |
-| `VT_BRIEFING_DRY_RUN` | `1` 로 두면 **보내지 않고 기록만** | 선택(시험용) |
+| 이름 | 값 | 비밀값 체크 | 필수 |
+|---|---|---|---|
+| `VT_SERVICE_ACCOUNT_B64` | 2-3 에서 복사한 한 줄 | ☑ | ✅ |
+| `VT_KAKAO_REST_API_KEY` | 3-1 의 REST API 키 | ☑ | ✅ |
+| `VT_KAKAO_CLIENT_SECRET` | 3-1 의 클라이언트 시크릿 | ☑ | 시크릿이 [ON] 이면 ✅ |
+| `VT_APP_URL` | `https://vt-schedule.netlify.app` | | 선택(기본값 동일) |
+| `VT_BRIEFING_DRY_RUN` | `1` 로 두면 **보내지 않고 기록만** | | 선택(시험용) |
 
-**Scopes 는 Functions 가 포함되게** 두세요(기본값이면 그대로 OK).
+> 📌 **`VT_KAKAO_REFRESH_TOKEN` 은 넣지 않습니다.** 4단계에서 `agentSecrets/kakao` 에 직접
+> 넣었고, 서버는 그 문서를 **먼저** 봅니다(환경변수는 그게 없을 때 쓰는 씨앗일 뿐입니다).
+> Netlify 에 둘 비밀값이 하나 줄어듭니다.
+
+**비밀값 3개는 [Contains secret values] 를 체크하세요.** 체크하면 저장 뒤 Netlify 화면·API·
+빌드 로그에서 값이 안 보입니다. 체크하는 순간 Netlify 가 **Scopes 를 자동으로 Specific 으로**
+바꾸는데(비밀값은 Post-processing 에 못 쓰임), **Builds·Functions·Runtime 이 켜져 있으면 그대로
+두면 됩니다.** `[Upgrade to unlock]` 은 누를 필요 없습니다. 값은 **Production** 칸에 들어가면 됩니다.
 공식 문서: "For an environment variable to be available to serverless functions during
 runtime, its scope must include **Functions**."
 
@@ -306,7 +351,7 @@ npm run briefing-preview
 | `VT_SERVICE_ACCOUNT_B64 가 없습니다` | 5단계 환경변수 누락. 넣고 **재배포**. |
 | `카카오 토큰 갱신 실패` + `invalid_grant` | 리프레시 토큰이 만료·폐기됨 → 4단계를 다시. |
 | `code: -3` / `Enable it first` | 동의항목 **[카카오톡 메시지 전송]** 이 꺼져 있음 (3-4). |
-| `KOE004` | 카카오 로그인이 **[OFF]** (3-3). |
+| `KOE004` | 앱 설정 문제 — ① 카카오 로그인 **[OFF]** ② **Redirect URI 미등록**(웹 도메인과 별개 항목이다) ③ 웹 플랫폼 미등록. 이 순서로 보면 된다 (3-2·3-3). |
 | `이미 보냈습니다` | 정상입니다. 같은 날 중복 발송 방지. |
 | 메시지가 여러 건으로 옴 | 정상입니다. 카카오 텍스트 한 건은 **최대 200자**라 나눠 보냅니다. |
 
