@@ -102,6 +102,11 @@ function personalLabel(s) {
     return s.category === '기타' && s.memo ? String(s.memo) : String(s.category || '개인일정');
 }
 
+/** 고정(반복) 일정 문서인가. 저장 모양이 둘 다 쓰여 왔다. */
+function isFixedDoc(s) {
+    return s.isFixed === true || s.date === 'FIXED';
+}
+
 /** 연기된 원본 — 그날 진행하지 않는다. */
 function isPostponed(s) {
     return s.status === 'reschedule' || s.status === 'reschedule_assigned';
@@ -145,7 +150,6 @@ function tagOf(s) {
  * @param cancellations schedule_cancellations 전체
  */
 export function visibleSchedulesOn({ date, schedules = [], cancellations = [] }) {
-    const isFixedDoc = (s) => s.isFixed === true || s.date === 'FIXED';
     const normal = schedules.filter((s) => !isFixedDoc(s) && s.date === date);
 
     // 취소 키는 화면과 **글자 하나까지 같게** 만든다.
@@ -248,16 +252,22 @@ export function buildBriefing({
     const consultIds = new Set(consultations.map((c) => c.scheduleId).filter(Boolean));
     const nameOf = (s) => studentById.get(s.studentId)?.name || s.studentName || '?';
     const byTime = (a, b) => String(a.time || '').localeCompare(String(b.time || ''));
-    const lineOf = (s) =>
-        isLesson(s)
-            ? `- ${s.time || '??:??'} ${nameOf(s)}${tagOf(s)}`
-            : `- [개인] ${s.time || '??:??'} ${personalLabel(s)}${consultIds.has(s.id) ? '📝' : ''}`;
+    // 고정(반복) 개인일정은 **시간을 안 적는다** — 날짜만 맞으면 되는 일(카드결제·정산 등)이라
+    // 시간이 뜻이 없고, 화면에서도 겹치면 다른 칸으로 밀려 내려간다. 일반 개인일정(상담 등)은 그대로.
+    const lineOf = (s) => {
+        if (isLesson(s)) return `- ${s.time || '??:??'} ${nameOf(s)}${tagOf(s)}`;
+        const when = isFixedDoc(s) ? '' : `${s.time || '??:??'} `;
+        return `- [개인] ${when}${personalLabel(s)}${consultIds.has(s.id) ? '📝' : ''}`;
+    };
 
     // 소제목은 '마스터 (3)' — 괄호 안은 **레슨 수만**(개인일정 제외).
+    // 순서: 개인일정(고정 → 일반, 각각 시간순) 다음 레슨(시간순).
     const gridBlock = (label, items) => {
-        const personal = items.filter((s) => !isLesson(s)).sort(byTime);
+        const personal = items.filter((s) => !isLesson(s));
+        const fixedPersonal = personal.filter(isFixedDoc).sort(byTime);
+        const otherPersonal = personal.filter((s) => !isFixedDoc(s)).sort(byTime);
         const lessons = items.filter(isLesson).sort(byTime);
-        const rows = [...personal, ...lessons].map(lineOf);
+        const rows = [...fixedPersonal, ...otherPersonal, ...lessons].map(lineOf);
         return [`${label} (${lessons.length})`, ...(rows.length ? rows : ['- 없음'])];
     };
 

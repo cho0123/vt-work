@@ -201,12 +201,12 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
     );
 
     // 고정(반복) — 요일/월/연 규칙은 fixedRecurrence.js 그대로다
-    eq('고정 매주 — 그 요일', line({ schedules: [F('f1')] }), '[개인] 13:00 야구');
+    eq('고정 매주 — 그 요일', line({ schedules: [F('f1')] }), '[개인] 야구');
     eq('고정 매주 — 다른 요일이면 안 나온다', line({ schedules: [F('f2', { dayOfWeek: 1 })] }), '');
     eq(
         '고정 매월 N일',
         line({ schedules: [F('f3', { recurrence: 'monthlyDate', dayOfMonth: 16, dayOfWeek: null, category: '카드결제' })] }),
-        '[개인] 13:00 카드결제',
+        '[개인] 카드결제',
     );
     eq(
         '고정 매월 말일 — 16일에는 안 나온다',
@@ -216,7 +216,7 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
     eq(
         '고정 매년 — 월·일이 맞을 때만',
         line({ schedules: [F('f5', { recurrence: 'yearlyDate', monthOfYear: 12, dayOfMonth: 16, dayOfWeek: null })] }),
-        '[개인] 13:00 야구',
+        '[개인] 야구',
     );
     eq(
         '고정 매년 — 다른 달이면 안 나온다',
@@ -226,7 +226,7 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
 
     // 적용 기간
     eq('고정 — 시작 전이면 안 나온다', line({ schedules: [F('f7', { fixedStartDate: '2026-12-17' })] }), '');
-    eq('고정 — 시작일 당일은 나온다', line({ schedules: [F('f8', { fixedStartDate: today })] }), '[개인] 13:00 야구');
+    eq('고정 — 시작일 당일은 나온다', line({ schedules: [F('f8', { fixedStartDate: today })] }), '[개인] 야구');
     eq('고정 — 종료 뒤면 안 나온다', line({ schedules: [F('f9', { fixedEndDate: '2026-12-15' })] }), '');
 
     // 취소 — 키는 화면과 같다(날짜|시간|학생|그리드)
@@ -244,14 +244,14 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
             schedules: [F('f11')],
             cancellations: [{ date: today, time: '13:00', studentId: '', gridType: 'vocal' }],
         }),
-        '[개인] 13:00 야구',
+        '[개인] 야구',
     );
 
     // 화면과 같은 겹침 규칙
     eq(
         '같은 칸·같은 시간 고정 3건이어도 하나만 (화면과 동일)',
         line({ schedules: [F('f12'), F('f13'), F('f14')] }),
-        '[개인] 13:00 야구',
+        '[개인] 야구',
     );
     eq(
         '그 시간에 실제 일정이 있으면 고정은 숨는다 (화면과 동일)',
@@ -261,7 +261,7 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
     eq(
         '다른 시간이면 둘 다 나온다',
         line({ schedules: [F('f16'), P('p4', { time: '14:00' })] }),
-        '[개인] 13:00 야구 · [개인] 14:00 병원',
+        '[개인] 야구 · [개인] 14:00 병원',
     );
 
     // 고정 문서는 '그날 일정' 외의 계산에 끼지 않는다 (회차·점검은 예전 그대로)
@@ -273,6 +273,33 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
         '· 없음',
     );
     eq('고정은 수업 수에 안 들어간다', [withFixed.counts.lessons, withFixed.counts.personal], [1, 1]);
+
+    // 고정 개인일정은 시간을 안 적고 맨 앞에 온다. 일반 개인일정(상담 등)은 시간을 적는다.
+    eq(
+        '고정은 시간 없이 먼저, 일반 개인일정은 시간과 함께',
+        line({
+            schedules: [
+                P('o1', { time: '21:00', category: '상담', gridType: 'vocal' }),
+                F('o2', { time: '09:00', category: '카드결제', gridType: 'vocal' }),
+            ],
+        }),
+        '[개인] 카드결제 · [개인] 21:00 상담',
+    );
+    eq(
+        '개인일정(고정 → 일반) 다음에 레슨',
+        only(
+            buildBriefing({
+                today,
+                students: [ST('A', '가학생')],
+                schedules: [
+                    L('o3', today, 'vocal', { time: '10:00', status: '' }),
+                    P('o4', { time: '23:00', category: '상담', gridType: 'vocal' }),
+                    F('o5', { time: '08:00', category: '카드결제', gridType: 'vocal' }),
+                ],
+            }),
+        ),
+        '[개인] 카드결제 · [개인] 23:00 상담 · 10:00 가학생',
+    );
 
     // visibleSchedulesOn 은 시간순으로 돌려준다
     eq(
