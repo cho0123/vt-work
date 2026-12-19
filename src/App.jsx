@@ -90,10 +90,7 @@ import { ROTATION_COLORS } from './constants/theme.js';
 import { expenseDefaults } from './constants/expenses.js';
 import { DEFAULT_PERSONAL_CATEGORIES } from './constants/personalCategories.js';
 import {
-    computeRequirement,
     getRotationInfo,
-    findRotationStarts,
-    resolveAnchorDate,
     rotationBufferDate,
     sortByDateTime,
     scheduleForDate,
@@ -102,6 +99,7 @@ import {
     weightOf,
     isMasterSched,
 } from './domain/rotation.js';
+import { rotationStartsFor } from './domain/rotationStarts.js';
 import { cycleAmountsOf } from './domain/cycleAmount.js';
 import { reconcileExtraDeposit } from './domain/deposit.js';
 import { printStudentRecordPdf } from './utils/studentRecordDoc.js';
@@ -116,30 +114,6 @@ const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
 /** 파일 다운로드가 마땅치 않은 기기(핸드폰·태블릿)인지. 로컬 백업을 건너뛸 때 쓴다. */
 function isMobileDevice() {
     return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-}
-
-/**
- * 학생 한 명의 로테이션 시작일(재등록 시점) 집합.
- *
- * 원래는 학생마다 전체 스케쥴(3,000건 이상)을 처음부터 훑었다. 학생관리 탭은 한 화면에
- * 30명이라 한 번 그릴 때마다 10만 번을 돌았고, 검색어를 한 글자 칠 때마다 그게 다시 돌았다.
- * 그래서 완료·결석 수업을 학생별로 미리 묶어둔 Map 을 받아 쓴다. 계산 내용은 그대로다.
- *
- * @param schedsByStudent  학생ID -> 완료·결석 수업 배열 (App 안에서 useMemo 로 만든다)
- */
-function rotationStartsFor(student, schedsByStudent) {
-    const { reqM, reqV } = computeRequirement(student);
-    if (reqM === 0 && reqV === 0) return new Set();
-
-    // 전체 수강생 목록에서 '재등록 요망' 뱃지를 띄우기 위한 진성 신규 학생 판별(동기식)
-    const isNewNoPayment =
-        student.hasPayment === false || (student.hasPayment === undefined && student.lastDate <= student.firstDate);
-    const anchorDate = resolveAnchorDate(student, isNewNoPayment, formatDateLocal);
-
-    const bufferDateStr = rotationBufferDate(student.firstDate, formatDateLocal);
-    const scheds = sortByDateTime((schedsByStudent.get(student.id) || []).filter((s) => s.date >= bufferDateStr));
-
-    return findRotationStarts(scheds, { reqM, reqV, anchorDate, student });
 }
 
 function App() {
