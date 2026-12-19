@@ -3036,33 +3036,66 @@ Security Rules grant access and ignore any more granular rules that might limit 
   읽기 한도 때문에 눈으로 재확인은 못 했다). 혹시 남아 있으면 지울 것.
 - **보안규칙 실제 시뮬레이션은 못 했다** — 아래 항목 참고.
 
-### 2026-12-19 ⚠️ 보안규칙(catch-all 변경) 실제 검증이 아직 안 됐다
+### 2026-12-19 보안규칙(catch-all 변경) 시뮬레이션 통과 ✅ — 배포는 아직 안 함
 
 `firestore.rules` 맨 아래를 `match /{document=**}` → `match /{col}/{docId=**}` + `col != 'agentSecrets'
 && col != 'agentLogs'` 로 바꾼 것은 **기존 규칙을 고친 것**이라 문법 검사만으로 넘기면 안 된다.
+`npm run verify-rules-agent` 로 **main 규칙과 지금 규칙을 나란히 시뮬레이션해 대조했고, 통과했다.**
 
-**시험은 준비돼 있다** — `npm run verify-rules-agent` 가 `main` 규칙과 지금 규칙을 **나란히**
-시뮬레이션해 결과를 대조한다(Rules API `projects/{id}:test`, **배포 안 함 · Firestore 읽기 0건**).
-- 경로 **33개**(코드에서 실제로 쓰는 컬렉션 전부 + 하위 컬렉션 + 규칙에 안 적힌 가상의 새 컬렉션)
-  × 계정 **4종**(허용 UID 2개 · 다른 계정 · 비로그인) × 동작 **5가지**(get·list·create·update·delete)
-  = **660가지**. ⚠️ 한 요청에 담을 수 있는 시험 개수에 상한이 있어 **100개씩 나눠** 보낸다.
-- 기대값을 전부 ALLOW 로 넣어 돌리면 결과가 **실제 동작**이 된다(SUCCESS=허용, FAILURE=거부).
-  그래야 두 규칙을 그대로 비교할 수 있다. `agentSecrets`·`agentLogs` 외에 결과가 다르면 실패로 끝낸다.
-- `-- --rules=<파일>` 로 한 벌만, `-- --base=<ref>` 로 대조 상대를 바꾼다.
+```
+경로 33개 × 계정 4종 × 동작 5가지 = 660가지
+달라진 경우: 40가지 (agentSecrets·agentLogs 40 / 그 외 0)
+지금 규칙 기대값 검사: 660/660 통과
+```
 
-⚠️ **아직 못 돌렸다 — 권한이 없다.** 개발 서비스 계정
-`firebase-adminsdk-fbsvc@vt-work-dev-eeeaa` 에 **`firebaserules.rulesets.test`** 가 없어 403 이다
-(`rulesets.create`·`releases.get` 은 있어서 **문법 검사만** 된다 — 그 경로는 스크립트에 남겨 뒀고,
-시뮬레이션을 못 하면 '확인되지 않음' 으로 **실패 처리**한다).
-2026-12-19 에 사용자가 "Firebase Rules 관리자" 를 줬다고 했는데 `testIamPermissions` 에 안 보였다 →
-**부여 대상(그 서비스 계정인지)·프로젝트(`vt-work-dev-eeeaa`)·역할 이름을 다시 확인할 것.**
-권한이 들어오면 `npm run verify-rules-agent` 한 번으로 끝난다.
+| 컬렉션 | main (원장2 / 남·비로그인) | 지금 |
+|---|---|---|
+| students(+payments 하위) · site_settings · consultations(+photos) · backups(+chunks) · acc_projects(+photos) · acc_transactions(+photos) · artistLedger(+photos) · 규칙에 이름이 안 적힌 새 컬렉션 | 20/20 / 0/20 | **같음** |
+| schedules · attendance · expenses · schedule_cancellations · settlement_memos · weekly_locks · weekly_memos · artists · artistPrivate · mgmtCategories · mgmtSettings · artistCases · artistSettlements | 10/10 / 0/10 | **같음** |
+| **agentSecrets** | 20/20 / 0/20 | **0/20** / 0/20 ✅ |
+| **agentLogs** | 20/20 / 0/20 | **0/20** / 0/20 ✅ |
 
-에뮬레이터 길은 이 PC에서 막혀 있다 — **Java 가 없고**(JAVA_HOME 비어 있음) `firebase-tools` 도 없다.
-쓰려면 `winget install EclipseAdoptium.Temurin.21.JDK` + `npm i -D firebase-tools
-@firebase/rules-unit-testing` + `firebase.json` 작성(저장소에 `firebase.json`·`.firebaserc` 가 없다).
+- 읽는 법: `20/20` = 그 컬렉션에서 시험한 동작이 전부 허용. **원장 2계정은 예전과 똑같이 전부 되고,
+  남·비로그인은 예전과 똑같이 전부 막히며**, agent 두 컬렉션만 원장 계정에서도 막혔다.
+- 계정 4종 = 허용 UID 2개(운영 원장 `xA6nm0L4...` · 개발 `dLFgRjqJ...`) · 다른 로그인 계정 · 비로그인.
+  동작 5가지 = `get`·`list`·`create`·`update`·`delete`.
+- 경로 33개 = 코드에서 실제로 쓰는 컬렉션 전부 + 하위 컬렉션 + **규칙에 이름이 안 적힌 가상의 새 컬렉션**
+  (catch-all 이 예전처럼 받아 주는지 보려고). 새 컬렉션을 만들면 `scripts/verify-rules-agent.js` 의
+  `PATHS` 에도 넣을 것.
+- **배포하지 않는다** — Rules API `projects/{id}:test` 로 시뮬레이션만 한다(릴리스를 바꾸는 코드가
+  스크립트에 아예 없다). **Firestore 읽기 0건.** `-- --rules=<파일>` 로 한 벌만, `-- --base=<ref>` 로
+  대조 상대를 바꾼다. 기대값을 전부 ALLOW 로 넣어 돌려 결과를 '실제 동작' 으로 받아 두 규칙을 비교한다.
+  ⚠️ 한 요청에 담을 수 있는 시험 개수에 상한이 있어 **100개씩 나눠** 보낸다.
 
-**확인 전에는 규칙을 배포하지 말 것.**
+#### 규칙을 다시 고칠 때의 절차 (권한은 그때만 1회)
+
+1. Google Cloud / Firebase 콘솔 → 프로젝트 **`vt-work-dev-eeeaa`**(개발) → IAM →
+   **`firebase-adminsdk-fbsvc@vt-work-dev-eeeaa.iam.gserviceaccount.com`** 에
+   역할 **`Firebase 규칙 관리`(roles/firebaserules.admin)** 부여.
+2. `npm run verify-rules-agent` → agentSecrets·agentLogs 외 차이 **0건**인지 확인.
+3. 역할 **제거**.
+
+⚠️ **'Firebase 규칙 뷰어'(roles/firebaserules.viewer) 로는 안 된다** — 시뮬레이션에 필요한
+`firebaserules.rulesets.test` 가 그 역할에 없다(2026-12-19 에 뷰어로 줬다가 403 이었다).
+확인하려면 `cloudresourcemanager` 의 `testIamPermissions` 로 `firebaserules.rulesets.test` 가 보이는지 본다.
+권한이 없으면 스크립트가 **문법 검사만** 하고 '확인되지 않음' 으로 **실패 처리**한다(통과로 착각하지 않게).
+
+ℹ️ 에뮬레이터 길은 이 PC에서 막혀 있다 — **Java 가 없고**(JAVA_HOME 비어 있음) `firebase-tools` 도 없다.
+위 절차가 되므로 설치할 이유가 없다.
+
+ℹ️ **규칙은 아직 운영에 배포하지 않았다.** 에이전트(브리핑)를 배포할 때 함께
+`node scripts/deploy-rules.js key-A.json --yes --prod` 로 올린다(회사 PC, 운영 키 필요).
+
+#### 남은 일 — 개발DB 읽기 한도가 풀린 뒤에 할 것
+
+2026-12-19 하루 종일 개발DB 읽기 한도가 안 풀려서(1건 읽기도 `Quota exceeded`) 아래를 못 했다.
+리셋 = 태평양 자정 = 한국시간 오후 4시경.
+
+- `npm run verify-rotation` · `verify-transaction` · `verify-student-edit` (개발DB 를 읽는 셋).
+- 테스트로 넣었던 상담일지 **`consultations/ZZ-TEST-CONSULT`** 가 지워졌는지 확인
+  (삭제 호출은 성공했으나 읽기 한도 때문에 눈으로 재확인을 못 했다). 남아 있으면 지울 것.
+- dev 화면에서 기존 탭(스케쥴·학생관리·출석부·보튜-정산·보티즈-정산) 정상 · 콘솔 오류 0 확인.
+  ℹ️ 브리핑 쪽은 웹앱 번들이 바뀌지 않았다(`briefing.js` 를 App.jsx 가 안 쓴다 — 번들 md5 동일).
 
 ### 다음 단계
 
