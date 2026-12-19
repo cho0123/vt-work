@@ -20,7 +20,8 @@ dist-ssr
 key-A.json
 key-B.json
 key-C.json
-key-*.json          # 브리핑 전용 키 등 (key-briefing.json)
+# 브리핑 전용 키 등 (key-briefing.json) — gitignore 는 줄 끝 주석을 패턴으로 읽으니 따로 적는다
+key-*.json
 *serviceAccount*.json
 firebase-adminsdk*.json
 
