@@ -16,13 +16,18 @@ export const MAX_READS = 20000;
  * ⚠️ 전부 '조건 없는' 단순 조회라 **복합 색인이 필요 없다**(색인이 없으면 조용히 실패한다).
  */
 export async function readAcademy(db) {
-    const [studentSnap, schedSnap, paySnap] = await Promise.all([
+    const [studentSnap, schedSnap, paySnap, cancelSnap, consultSnap] = await Promise.all([
         db.collection('students').get(),
         db.collection('schedules').get(),
         db.collectionGroup('payments').get(),
+        // 고정(반복) 개인일정을 그날 취소했는지 — 안 보면 취소한 일정까지 브리핑에 뜬다.
+        db.collection('schedule_cancellations').get(),
+        // 상담일지가 있는 상담에 📝 를 붙이려고. 뿌리 문서만 읽는다(사진은 하위 컬렉션이라 안 딸려온다).
+        db.collection('consultations').get(),
     ]);
 
     const students = studentSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // 고정(반복) 일정은 date 가 'FIXED' 인 같은 컬렉션 문서라 여기에 함께 들어온다.
     const schedules = schedSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const payments = paySnap.docs.map((d) => ({
         id: d.id,
@@ -30,12 +35,17 @@ export async function readAcademy(db) {
         studentId: d.ref.parent.parent?.id || null,
         ...d.data(),
     }));
+    const cancellations = cancelSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const consultations = consultSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
     return {
         students,
         schedules,
         payments,
-        reads: studentSnap.size + schedSnap.size + paySnap.size,
+        cancellations,
+        consultations,
+        reads:
+            studentSnap.size + schedSnap.size + paySnap.size + cancelSnap.size + consultSnap.size,
     };
 }
 

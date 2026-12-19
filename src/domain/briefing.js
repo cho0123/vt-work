@@ -11,6 +11,7 @@ import { isMasterSched, splitByType, computeRequirement } from './rotation.js';
 import { rotationStartsFor } from './rotationStarts.js';
 import { cycleAmountsOf } from './cycleAmount.js';
 import { isFreeExtra } from './freeExtra.js';
+import { fixedScheduleOccursOn, fixedOriginalDateOn } from './fixedRecurrence.js';
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -68,11 +69,32 @@ function mmdd(dateStr) {
     return `${dateStr.slice(5, 7)}/${dateStr.slice(8, 10)}`;
 }
 
+/**
+ * 'YYYY-MM-DD' -> **그 지역 자정** Date.
+ * fixedRecurrence.js 가 getDay()/getMonth()/getDate() 같은 '지역' 함수를 쓰므로,
+ * UTC 자정으로 만들면 서버 시간대에 따라 하루가 밀린다. 그래서 여기만 지역 Date 를 쓴다.
+ */
+function localDayOf(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(y, m - 1, d);
+}
+
+/** Date -> 'YYYY-MM-DD' (지역 기준. 앱의 formatDateLocal 과 같다) */
+function ymdLocal(d) {
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 // ── 수업 분류 (판정은 기존 규칙 그대로) ───────────────────────────
 
 /** 실제 수업인가 (개인일정·상담 제외). */
 function isLesson(s) {
     return s.category === '레슨' && !!s.studentId;
+}
+
+/** 개인일정 이름 — 스케쥴 화면과 같은 규칙('기타'는 메모를 쓴다). */
+function personalLabel(s) {
+    return s.category === '기타' && s.memo ? String(s.memo) : String(s.category || '개인일정');
 }
 
 /** 연기된 원본 — 그날 진행하지 않는다. */
@@ -95,19 +117,103 @@ function tagOf(s) {
     return out;
 }
 
+// ── 그 날짜에 화면에 보이는 일정 ────────────────────────────────
+
+/**
+ * 그 날짜의 스케쥴 화면에 **보이는** 일정을 전부 돌려준다 (수업 + 개인일정, 시간순).
+ *
+ * 판정은 스케쥴 화면(ScheduleTab 의 fixedPlacement)과 같다:
+ *   · 그 날짜로 저장된 일정은 그대로
+ *   · 고정(반복) 일정은 반복 규칙(fixedRecurrence) · 적용 기간 · 취소 여부를 보고,
+ *     같은 칸·같은 시간에 실제 일정이 있으면 화면처럼 숨긴다
+ *   · 같은 칸·같은 시간에 제자리 고정일정이 여러 개면 화면처럼 하나만 보여준다
+ *     (같은 요일·시간에 중복 등록된 옛 고정일정이 있어, 펼치면 '야구'가 세 줄로 뜬다)
+ *
+ * ⚠️ 화면은 주말 밀기로 겹친 고정일정을 **아래 칸으로 내려놓지만**, 글에는 칸이 없으므로
+ *    원래 시간 그대로 적는다. 보이는 항목의 '목록'은 같고 적히는 시간만 원래 값이다.
+ *
+ * @param date          'YYYY-MM-DD'
+ * @param schedules     전체 스케쥴(고정 문서 포함 — 고정은 date 가 'FIXED')
+ * @param cancellations schedule_cancellations 전체
+ */
+export function visibleSchedulesOn({ date, schedules = [], cancellations = [] }) {
+    const isFixedDoc = (s) => s.isFixed === true || s.date === 'FIXED';
+    const normal = schedules.filter((s) => !isFixedDoc(s) && s.date === date);
+
+    // 취소 키는 화면과 **글자 하나까지 같게** 만든다.
+    // (옛 취소 기록에는 gridType 이 없어 안 걸리는데, 그 동작까지 같아야 한다)
+    const cancelled = new Set(
+        cancellations.map((c) => `${c.date}|${c.time}|${c.studentId}|${c.gridType || ''}`),
+    );
+
+    const dayObj = localDayOf(date);
+    const out = [...normal];
+
+    for (const grid of ['master', 'vocal']) {
+        const normalTimes = new Set(
+            normal.filter((s) => (s.gridType || 'master') === grid).map((s) => s.time),
+        );
+        const eligible = schedules
+            .filter(
+                (s) =>
+                    isFixedDoc(s) &&
+                    (s.gridType || 'master') === grid &&
+                    fixedScheduleOccursOn(s, dayObj) &&
+                    (!s.fixedStartDate || s.fixedStartDate <= date) &&
+                    (!s.fixedEndDate || s.fixedEndDate >= date) &&
+                    !cancelled.has(`${date}|${s.time}|${s.studentId}|${s.gridType || 'master'}`),
+            )
+            .map((s) => {
+                const origin = fixedOriginalDateOn(s, dayObj);
+                const originStr = origin ? ymdLocal(origin) : date;
+                return { s, originStr, isShifted: originStr !== date };
+            })
+            // 화면과 같은 순서: 제자리가 먼저, 그 다음 밀려온 것을 원래 날짜 순으로.
+            .sort(
+                (a, b) =>
+                    Number(a.isShifted) - Number(b.isShifted) ||
+                    a.originStr.localeCompare(b.originStr) ||
+                    String(a.s.time || '').localeCompare(String(b.s.time || '')) ||
+                    String(a.s.id).localeCompare(String(b.s.id)),
+            );
+
+        const taken = new Set();
+        for (const { s, isShifted } of eligible) {
+            const own = s.time || '';
+            if (normalTimes.has(own)) continue; // 실제 일정이 그 시간을 쓰면 화면에서도 숨는다
+            if (taken.has(own) && !isShifted) continue; // 제자리끼리 겹치면 화면도 하나만
+            taken.add(own);
+            out.push(s);
+        }
+    }
+
+    return out.sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+}
+
 // ── 본체 ────────────────────────────────────────────────────────
 
 /**
  * 아침 브리핑 본문을 만든다.
  *
- * @param today      'YYYY-MM-DD' (한국 날짜). kstDateString() 으로 만든다.
- * @param students   [{ id, name, isActive, isMonthly, isArtist, schedule, scheduleHistory, rates, ... }]
- * @param schedules  전체 스케쥴 [{ id, date, time, gridType, category, status, studentId, ... }]
- * @param payments   [{ studentId, paymentDate, targetDate }] — '곧 재등록' 경과일 계산용
- * @param todos      짱구 ToDo [{ text, targetDate, isCompleted }]
+ * @param today         'YYYY-MM-DD' (한국 날짜). kstDateString() 으로 만든다.
+ * @param students      [{ id, name, isActive, isMonthly, isArtist, schedule, scheduleHistory, rates, ... }]
+ * @param schedules     전체 스케쥴 [{ id, date, time, gridType, category, status, studentId, ... }]
+ *                      — 고정(반복) 개인일정 문서(date 'FIXED')도 함께 넘긴다
+ * @param payments      [{ studentId, paymentDate, targetDate }] — '곧 재등록' 경과일 계산용
+ * @param todos         짱구 ToDo [{ text, targetDate, isCompleted }]
+ * @param cancellations schedule_cancellations — 고정 개인일정의 그날 취소 여부
+ * @param consultations consultations — 상담일지. 있는 상담에 📝 를 붙인다
  * @returns { text, counts, sections }
  */
-export function buildBriefing({ today, students = [], schedules = [], payments = [], todos = [] }) {
+export function buildBriefing({
+    today,
+    students = [],
+    schedules = [],
+    payments = [],
+    todos = [],
+    cancellations = [],
+    consultations = [],
+}) {
     const cfg = BRIEFING_CONFIG;
     const monday = mondayOf(today);
     const sunday = addDays(monday, 6);
@@ -138,19 +244,33 @@ export function buildBriefing({ today, students = [], schedules = [], payments =
 
     const sections = [];
 
-    // ① 오늘 수업 — 발성/마스터로 나눠 시간순
-    const todayLessons = schedules
-        .filter((s) => s.date === today && isLesson(s) && !isPostponed(s))
-        .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+    // ① 오늘 일정 — 발성/마스터 칸별로, **수업과 개인일정을 섞어** 시간순.
+    //    목록은 스케쥴 화면과 같다(고정 개인일정·취소 판정 포함). 줄 앞 숫자는 그 줄의 건수다.
+    const todayItems = visibleSchedulesOn({ date: today, schedules, cancellations }).filter(
+        (s) => !isPostponed(s),
+    );
+    const consultIds = new Set(consultations.map((c) => c.scheduleId).filter(Boolean));
     const nameOf = (s) => studentById.get(s.studentId)?.name || s.studentName || '?';
-    const fmtList = (list) => list.map((s) => `${s.time || '??:??'} ${nameOf(s)}${tagOf(s)}`).join(' · ');
-    const vocalToday = todayLessons.filter((s) => !isMasterSched(s));
-    const masterToday = todayLessons.filter((s) => isMasterSched(s));
+    const fmtOne = (s) =>
+        isLesson(s)
+            ? `${s.time || '??:??'} ${nameOf(s)}${tagOf(s)}`
+            : `${s.time || '??:??'} [개인]${personalLabel(s)}${consultIds.has(s.id) ? '📝' : ''}`;
+    const fmtList = (list) => list.map(fmtOne).join(' · ');
+    const todayLessons = todayItems.filter(isLesson);
+    const todayPersonal = todayItems.filter((s) => !isLesson(s));
+    const vocalToday = todayItems.filter((s) => !isMasterSched(s));
+    const masterToday = todayItems.filter((s) => isMasterSched(s));
     const lessonLines = [];
     if (vocalToday.length) lessonLines.push(`· 발성 ${vocalToday.length} | ${fmtList(vocalToday)}`);
     if (masterToday.length) lessonLines.push(`· 마스터 ${masterToday.length} | ${fmtList(masterToday)}`);
     if (!lessonLines.length) lessonLines.push('· 없음');
-    sections.push({ key: 'lessons', title: `오늘 수업 ${todayLessons.length}`, lines: lessonLines });
+    sections.push({
+        key: 'lessons',
+        title: todayPersonal.length
+            ? `오늘 수업 ${todayLessons.length} · 개인 ${todayPersonal.length}`
+            : `오늘 수업 ${todayLessons.length}`,
+        lines: lessonLines,
+    });
 
     // ② 재등록 — 오늘 / 이번주 / 곧(결제 N일째)
     //    판정은 화면 배지와 **같은 함수**(rotationStartsFor)이고, 월정산·아티스트는 제외한다.
@@ -217,6 +337,8 @@ export function buildBriefing({ today, students = [], schedules = [], payments =
         sections,
         counts: {
             lessons: todayLessons.length,
+            personal: todayPersonal.length,
+            // 발성/마스터 칸의 **건수**(수업 + 개인일정) — 화면에 보이는 줄 수와 같다.
             vocal: vocalToday.length,
             master: masterToday.length,
             reregisterToday: regToday.length,

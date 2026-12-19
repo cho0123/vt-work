@@ -2975,6 +2975,83 @@ Security Rules grant access and ignore any more granular rules that might limit 
 3. **보안 규칙 배포**(`deploy-rules.js key-A.json --yes --prod`) — 아직 안 함.
 4. 첫 배포 뒤에는 `VT_BRIEFING_DRY_RUN=1` 로 **Run now** 해서 내용부터 보고, 괜찮으면 지우고 재배포.
 
+### 2026-12-19 추가 (브리핑에 개인일정 포함) — 커밋만, 운영 미배포
+
+브리핑이 **수업만** 보여주고 개인일정(상담·병원·피부과·고정 반복 일정)을 통째로 빼고 있었다.
+`isLesson(s) = category === '레슨' && studentId` 로 거르고 있었던 것이고, 고정(반복) 일정은
+애초에 쳐다보지도 않았다. 운영 백업 730일 모의 — **개인일정이 있는 날 483일 / 863건이 전부 누락**.
+
+#### 확정된 규칙 — 다시 묻지 말 것
+
+- **그날 '보이는' 일정 = 스케쥴 화면과 같다.** 판정은 `src/domain/briefing.js` 의
+  **`visibleSchedulesOn` 한 곳**이고, 고정 반복은 기존 `fixedRecurrence.js` 를 그대로 부른다.
+  · 그 날짜로 저장된 일정은 전부
+  · 고정(반복, `date: 'FIXED'`)은 반복 규칙 · `fixedStartDate`/`fixedEndDate` · 취소 ·
+    같은 칸 같은 시간에 실제 일정이 있으면 숨김 · 제자리끼리 겹치면 하나만 (전부 화면과 같은 규칙)
+  · 취소 키는 화면과 **글자 하나까지 같다** — `날짜|시간|학생|그리드`(옛 기록은 gridType 이 없어 안 걸리는 것까지 동일)
+- ⚠️ **화면은 주말 밀기로 겹친 고정일정을 아래 칸으로 '내려놓지만' 글에는 칸이 없다** →
+  브리핑은 원래 시간 그대로 적는다. **보이는 항목의 목록은 같고** 적히는 시간만 원래 값이다.
+- 표기: `13:00 [개인]병원`, `'기타'` 는 메모를 이름으로(`[개인]앰프` — 화면과 같은 규칙),
+  상담일지가 있는 상담은 **📝**. 수업과 **섞어 시간순**으로 한 줄에 적는다.
+- 제목은 개인일정이 있을 때만 `오늘 수업 5 · 개인 2`. 줄 앞 숫자(`· 발성 4`)는 **그 줄의 건수**(수업+개인)다.
+- **`counts` 에 `personal` 을 더했다.** `vocal`/`master` 는 이제 줄 건수(수업+개인)다.
+- 읽기 2개 늘었다 — `schedule_cancellations`, `consultations`(뿌리 문서만. 사진은 하위 컬렉션이라 안 딸려온다).
+  운영 기준 약 **+113건**(전체 5,300 → 5,400 수준). 둘 다 조건 없는 단순 조회라 **색인 불필요**.
+- 회차·재등록·사이클 금액·점검은 **한 줄도 안 건드렸다.** 고정 문서(`date: 'FIXED'`)는 예전처럼
+  그 계산들에 안 들어간다(`'FIXED' <= to` 가 거짓이라 점검 범위에서도 빠진다).
+
+#### 검증
+
+- **`npm run verify-briefing-days`(신규)** — 운영 백업으로 **1,095일(2025-01-01~2027-12-31) 전수 대조**.
+  화면 쪽 판정을 **`ScheduleTab.jsx` 소스에서 잘라 `new Function` 으로 그대로 실행**해 비교한다
+  (로직을 다시 타이핑하면 오진한다 — 2026-09-28 회차 정규식 사례). 결과 **차이 0일**
+  (고정일정이 보이는 날 407일 · 개인일정 있는 날 720일/1,247건). 카카오 200자 초과 0건 · 최장 197자 · 최대 3건/일.
+  개발DB 사본으로도 같은 대조를 돌려 **1,095일 차이 0일**.
+- `verify-briefing` **90/90**(기존 63 + 27 — 개인일정 표기, 📝, '기타' 메모, 고정 매주/매월/말일/매년,
+  적용 기간, 취소, 같은 칸 중복, 실제 일정 우선, 시간순, 개인일정 14건짜리 날의 200자 분할).
+- **웹앱 번들이 바이트까지 동일하다** — `briefing.js` 는 App.jsx 가 안 쓰므로 번들에 안 들어간다
+  (`아침 브리핑`·`[개인]`·`agentLogs` 문자열 0건). 화면은 아무것도 안 바뀐다.
+- `npm run build` 통과 · `npx eslint src/` 28개(기준선)·no-undef 0 · `verify-badge` ·
+  `verify-deposit` 18/18 · `verify-cycle-amount` 22/22 · `verify-cycle-cells` 15/15 ·
+  `verify-free-extra` 33/33 · `verify-artist-settlement` 285/285 ·
+  `verify-billing` **기존 차이 그대로**(전체 9 / 월정산 2 — 2026-10-19 조사 참고).
+- 개발DB 미리보기(`briefing-preview --date=2026-07-22 --mask`) — 전에는 수업만 나왔는데
+  이제 `· 마스터 4 | 13:00 [개인]병원 · 14:00 [개인]앰프 · 20:00 빅○ · 21:30 이○`.
+
+#### ⚠️ 못 한 것
+
+- **개발DB 일일 읽기 한도를 소진했다.** 미리보기 1회가 약 4,500건이라 금방 닳는다.
+  그래서 `verify-rotation`·`verify-transaction`·`verify-student-edit` 와 앱 화면 확인을 **못 했다**
+  (한도 리셋 = 태평양 자정 = 한국시간 오후 4시경). 세 스크립트는 이번 변경과 무관한 경로다 —
+  `briefing.js` 를 쓰는 곳은 브리핑 스크립트·예약 함수뿐이고 웹앱 번들은 바이트까지 같다.
+- 📝 확인용으로 개발DB `consultations/ZZ-TEST-CONSULT` 를 넣었다 **지웠다**(삭제 호출은 성공했으나,
+  읽기 한도 때문에 눈으로 재확인은 못 했다). 혹시 남아 있으면 지울 것.
+- **보안규칙 실제 시뮬레이션은 못 했다** — 아래 항목 참고.
+
+### 2026-12-19 ⚠️ 보안규칙(catch-all 변경) 실제 검증이 아직 안 됐다
+
+`firestore.rules` 맨 아래를 `match /{document=**}` → `match /{col}/{docId=**}` + `col != 'agentSecrets'
+&& col != 'agentLogs'` 로 바꾼 것은 **기존 규칙을 고친 것**이라 문법 검사만으로 넘기면 안 된다.
+지금 이 PC(회사 PC)에서는 **셋 다 막혀 있다**:
+
+| 방법 | 막힌 이유 |
+|---|---|
+| Firebase 에뮬레이터 + `@firebase/rules-unit-testing` | **Java 가 없다**(`java` 명령 없음, JAVA_HOME 비어 있음, JDK 설치 흔적 없음). `firebase-tools` 도 없다 |
+| Rules API `projects/{id}:test` (설치 불필요, `npm run verify-rules-agent` 가 이미 시도한다) | 개발 서비스 계정 `firebase-adminsdk-fbsvc@vt-work-dev-eeeaa` 에 `firebaserules.rulesets.test` 권한이 없어 **403** |
+| 그 권한을 스스로 주기 | 같은 계정이 IAM 정책을 읽지도 못한다(`getIamPolicy` 403) |
+
+**둘 중 하나를 고르면 바로 할 수 있다** (어느 쪽이든 **규칙을 배포하지 않고** 시뮬레이션만 한다):
+
+1. **권한 1회 부여(설치 없음, 가장 빠름)** — Google Cloud 콘솔 → 프로젝트 `vt-work-dev-eeeaa` →
+   IAM → 위 서비스 계정에 역할 **`Firebase Rules 관리자`(roles/firebaserules.admin)** 추가.
+   그러면 `npm run verify-rules-agent` 가 **22가지 경로를 전부 시뮬레이션**한다(스크립트는 이미 그렇게 짜여 있다).
+2. **Java 설치(에뮬레이터)** — `winget install EclipseAdoptium.Temurin.21.JDK` 로 JDK 설치 후
+   `npm i -D firebase-tools @firebase/rules-unit-testing`, `firebase.json` 에 emulators 설정 추가.
+   ⚠️ 저장소에 `firebase.json`·`.firebaserc` 가 **없다**(2026-10-12 기록) — 새로 만들어야 한다.
+
+어느 쪽이든 **main 의 규칙과 새 규칙을 같은 시험에 각각 돌려** `agentSecrets`·`agentLogs` 외에
+결과가 다른 경우가 0건인지 확인하고 나서 배포할 것.
+
 ### 다음 단계
 
 0. **8월 첫주: 전영림 재등록 버튼 관찰** (위 2026-07-31 항목) — 첫수업이 8/6보다 늦으면 버튼 잘못 뜸.

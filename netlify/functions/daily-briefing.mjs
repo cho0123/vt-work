@@ -69,6 +69,8 @@ export default async () => {
             schedules: academy.schedules,
             payments: academy.payments,
             todos,
+            cancellations: academy.cancellations,
+            consultations: academy.consultations,
         });
         const text = warning ? `${brief.text}\n\n⚠️ ${warning}` : brief.text;
         const messages = splitMessages(text);

@@ -54,7 +54,15 @@ function maskName(n) {
 }
 
 const t1 = Date.now();
-const brief = buildBriefing({ today, students, schedules, payments: academy.payments, todos });
+const brief = buildBriefing({
+    today,
+    students,
+    schedules,
+    payments: academy.payments,
+    todos,
+    cancellations: academy.cancellations,
+    consultations: academy.consultations,
+});
 const buildMs = Date.now() - t1;
 
 const text = warning ? `${brief.text}\n\n⚠️ ${warning}` : brief.text;
@@ -72,7 +80,8 @@ messages.forEach((m, i) => {
 
 console.log(`\n■ 집계 ${JSON.stringify(brief.counts)}`);
 console.log(
-    `■ 읽기 ${academy.reads}건 (학생 ${academy.students.length} · 스케쥴 ${academy.schedules.length} · 결제 ${academy.payments.length})` +
+    `■ 읽기 ${academy.reads}건 (학생 ${academy.students.length} · 스케쥴 ${academy.schedules.length} · 결제 ${academy.payments.length}` +
+        ` · 취소 ${academy.cancellations.length} · 상담일지 ${academy.consultations.length})` +
         ` · 조회 ${readMs}ms · 계산 ${buildMs}ms · 본문 ${text.length}자 · 메시지 ${messages.length}건`,
 );
 if (warning) console.log(`■ ${warning}`);
