@@ -10,30 +10,24 @@
  * (검증 스크립트에 로직을 다시 타이핑하면 '제대로 된 사본'을 시험하게 되어 오진한다 —
  *  CLAUDE.md 2026-09-28 회차 정규식 사례)
  *
- * 데이터: 운영 백업 파일(backup/prod-*.json) 중 가장 최신 것. **DB 에 붙지 않는다.**
+ * 데이터: 백업 JSON 파일. **DB 에 붙지 않는다(읽기 0건).**
+ *   기본값 = backup/ 의 최신 백업(운영 `prod-*.json` 또는 앱이 내려받은 `vt-backup-*.json`).
+ *   `npm run verify-briefing-days -- --file=<백업.json>` 으로 다른 파일을 줄 수 있다
+ *   (개발DB 사본은 `npm run briefing-preview -- --db --save=<파일>` 로 떠 둔다).
  * 덤으로 그 데이터로 날마다 브리핑을 만들어 카카오 200자 상한도 함께 확인한다.
  */
 import fs from 'fs';
 import path from 'path';
-import { BACKUP_DIR, ROOT } from './lib/common.js';
+import { ROOT } from './lib/common.js';
+import { loadAcademyFile, resolveAcademyFile } from './lib/briefingData.js';
 import { fixedScheduleOccursOn, fixedOriginalDateOn } from '../src/domain/fixedRecurrence.js';
 import { visibleSchedulesOn, buildBriefing, splitMessages, BRIEFING_CONFIG } from '../src/domain/briefing.js';
 
-const files = fs.readdirSync(BACKUP_DIR).filter((f) => /^prod-.*\.json$/.test(f)).sort();
-if (!files.length) {
-    console.error('🛑 backup/prod-*.json 이 없습니다. npm run backup 으로 받은 뒤 다시 실행하세요.');
-    process.exit(1);
-}
-const file = files[files.length - 1];
-const raw = JSON.parse(fs.readFileSync(path.join(BACKUP_DIR, file), 'utf8'));
-const pick = (re, i) => raw.docs.filter((d) => re.test(d.path)).map((d) => ({ id: d.path.split('/')[i], ...d.data }));
-const schedules = pick(/^schedules\/[^/]+$/, 1);
-const cancellations = pick(/^schedule_cancellations\/[^/]+$/, 1);
-const consultations = pick(/^consultations\/[^/]+$/, 1);
-const students = pick(/^students\/[^/]+$/, 1);
-const payments = raw.docs
-    .filter((d) => /^students\/[^/]+\/payments\/[^/]+$/.test(d.path))
-    .map((d) => ({ id: d.path.split('/')[3], studentId: d.path.split('/')[1], ...d.data }));
+const args = process.argv.slice(2);
+const fileArg = args.find((a) => a.startsWith('--file='))?.slice(7);
+const dataFile = resolveAcademyFile(fileArg);
+const academy = loadAcademyFile(dataFile);
+const { students, schedules, payments, cancellations, consultations } = academy;
 
 // ── 화면 쪽 판정을 소스에서 잘라 온다 ────────────────────────────
 const src = fs.readFileSync(path.join(ROOT, 'src/components/ScheduleTab.jsx'), 'utf8');
@@ -115,7 +109,7 @@ for (const d = new Date(FROM); d <= TO; d.setDate(d.getDate() + 1)) {
     }
 }
 
-console.log(`백업 ${file} · ${days}일 대조 (2025-01-01 ~ 2027-12-31)`);
+console.log(`백업 ${academy.source} · ${days}일 대조 (2025-01-01 ~ 2027-12-31)`);
 console.log(`  고정일정이 보이는 날 ${daysWithFixed}일 · 개인일정 있는 날 ${personalDays}일(총 ${personalItems}건)`);
 console.log(`  ${diff === 0 ? '✅' : '❌'} 화면과 다른 날 ${diff}일`);
 samples.forEach((s) => console.log('     ', s));

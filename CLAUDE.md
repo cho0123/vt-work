@@ -3002,7 +3002,15 @@ Security Rules grant access and ignore any more granular rules that might limit 
 
 #### 검증
 
-- **`npm run verify-briefing-days`(신규)** — 운영 백업으로 **1,095일(2025-01-01~2027-12-31) 전수 대조**.
+- ⚠️ **브리핑 확인은 백업 파일 입력으로 한다(읽기 한도).** 한 번 확인이 약 4,500건이라 미리보기를
+  몇 번 돌리면 개발DB 하루 한도가 날아간다(2026-12-19 에 실제로 날렸다). 파일 로더는
+  `scripts/lib/briefingData.js` 한 곳이고, `{ docs: [{ path, data }] }` 모양이면 다 받는다
+  (`npm run backup` 의 `backup/prod-*.json`, 앱이 내려받는 `vt-backup-*.json`, 개발DB 사본).
+  · `npm run briefing-preview` → backup/ 의 **최신 백업 파일**(기본값, 읽기 0건)
+  · `-- --file=<백업.json>` → 그 파일로 · `-- --db` → 개발DB 직접 읽기(약 4,500건, 옵션일 때만)
+  · `-- --db --save=backup/dev-dump.json` → 읽은 것을 백업 모양으로 떠 둔다(다음부터 파일로)
+  · `npm run verify-briefing-days -- --file=<백업.json>` 도 같다.
+- **`npm run verify-briefing-days`(신규)** — 백업 파일로 **1,095일(2025-01-01~2027-12-31) 전수 대조**.
   화면 쪽 판정을 **`ScheduleTab.jsx` 소스에서 잘라 `new Function` 으로 그대로 실행**해 비교한다
   (로직을 다시 타이핑하면 오진한다 — 2026-09-28 회차 정규식 사례). 결과 **차이 0일**
   (고정일정이 보이는 날 407일 · 개인일정 있는 날 720일/1,247건). 카카오 200자 초과 0건 · 최장 197자 · 최대 3건/일.
@@ -3032,25 +3040,29 @@ Security Rules grant access and ignore any more granular rules that might limit 
 
 `firestore.rules` 맨 아래를 `match /{document=**}` → `match /{col}/{docId=**}` + `col != 'agentSecrets'
 && col != 'agentLogs'` 로 바꾼 것은 **기존 규칙을 고친 것**이라 문법 검사만으로 넘기면 안 된다.
-지금 이 PC(회사 PC)에서는 **셋 다 막혀 있다**:
 
-| 방법 | 막힌 이유 |
-|---|---|
-| Firebase 에뮬레이터 + `@firebase/rules-unit-testing` | **Java 가 없다**(`java` 명령 없음, JAVA_HOME 비어 있음, JDK 설치 흔적 없음). `firebase-tools` 도 없다 |
-| Rules API `projects/{id}:test` (설치 불필요, `npm run verify-rules-agent` 가 이미 시도한다) | 개발 서비스 계정 `firebase-adminsdk-fbsvc@vt-work-dev-eeeaa` 에 `firebaserules.rulesets.test` 권한이 없어 **403** |
-| 그 권한을 스스로 주기 | 같은 계정이 IAM 정책을 읽지도 못한다(`getIamPolicy` 403) |
+**시험은 준비돼 있다** — `npm run verify-rules-agent` 가 `main` 규칙과 지금 규칙을 **나란히**
+시뮬레이션해 결과를 대조한다(Rules API `projects/{id}:test`, **배포 안 함 · Firestore 읽기 0건**).
+- 경로 **33개**(코드에서 실제로 쓰는 컬렉션 전부 + 하위 컬렉션 + 규칙에 안 적힌 가상의 새 컬렉션)
+  × 계정 **4종**(허용 UID 2개 · 다른 계정 · 비로그인) × 동작 **5가지**(get·list·create·update·delete)
+  = **660가지**. ⚠️ 한 요청에 담을 수 있는 시험 개수에 상한이 있어 **100개씩 나눠** 보낸다.
+- 기대값을 전부 ALLOW 로 넣어 돌리면 결과가 **실제 동작**이 된다(SUCCESS=허용, FAILURE=거부).
+  그래야 두 규칙을 그대로 비교할 수 있다. `agentSecrets`·`agentLogs` 외에 결과가 다르면 실패로 끝낸다.
+- `-- --rules=<파일>` 로 한 벌만, `-- --base=<ref>` 로 대조 상대를 바꾼다.
 
-**둘 중 하나를 고르면 바로 할 수 있다** (어느 쪽이든 **규칙을 배포하지 않고** 시뮬레이션만 한다):
+⚠️ **아직 못 돌렸다 — 권한이 없다.** 개발 서비스 계정
+`firebase-adminsdk-fbsvc@vt-work-dev-eeeaa` 에 **`firebaserules.rulesets.test`** 가 없어 403 이다
+(`rulesets.create`·`releases.get` 은 있어서 **문법 검사만** 된다 — 그 경로는 스크립트에 남겨 뒀고,
+시뮬레이션을 못 하면 '확인되지 않음' 으로 **실패 처리**한다).
+2026-12-19 에 사용자가 "Firebase Rules 관리자" 를 줬다고 했는데 `testIamPermissions` 에 안 보였다 →
+**부여 대상(그 서비스 계정인지)·프로젝트(`vt-work-dev-eeeaa`)·역할 이름을 다시 확인할 것.**
+권한이 들어오면 `npm run verify-rules-agent` 한 번으로 끝난다.
 
-1. **권한 1회 부여(설치 없음, 가장 빠름)** — Google Cloud 콘솔 → 프로젝트 `vt-work-dev-eeeaa` →
-   IAM → 위 서비스 계정에 역할 **`Firebase Rules 관리자`(roles/firebaserules.admin)** 추가.
-   그러면 `npm run verify-rules-agent` 가 **22가지 경로를 전부 시뮬레이션**한다(스크립트는 이미 그렇게 짜여 있다).
-2. **Java 설치(에뮬레이터)** — `winget install EclipseAdoptium.Temurin.21.JDK` 로 JDK 설치 후
-   `npm i -D firebase-tools @firebase/rules-unit-testing`, `firebase.json` 에 emulators 설정 추가.
-   ⚠️ 저장소에 `firebase.json`·`.firebaserc` 가 **없다**(2026-10-12 기록) — 새로 만들어야 한다.
+에뮬레이터 길은 이 PC에서 막혀 있다 — **Java 가 없고**(JAVA_HOME 비어 있음) `firebase-tools` 도 없다.
+쓰려면 `winget install EclipseAdoptium.Temurin.21.JDK` + `npm i -D firebase-tools
+@firebase/rules-unit-testing` + `firebase.json` 작성(저장소에 `firebase.json`·`.firebaserc` 가 없다).
 
-어느 쪽이든 **main 의 규칙과 새 규칙을 같은 시험에 각각 돌려** `agentSecrets`·`agentLogs` 외에
-결과가 다른 경우가 0건인지 확인하고 나서 배포할 것.
+**확인 전에는 규칙을 배포하지 말 것.**
 
 ### 다음 단계
 
