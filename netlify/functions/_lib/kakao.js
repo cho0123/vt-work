@@ -104,6 +104,16 @@ export async function sendMemoText(accessToken, text, { linkUrl, fetchImpl = fet
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || body.result_code !== 0) {
+        // -402 insufficient scopes — 토큰에 '카카오톡 메시지 전송'(talk_message) 동의가 없다.
+        // 동의 화면에서 '(선택) 서비스 접근권한 동의' 를 체크하지 않고 넘어가면 이렇게 된다.
+        // 코드 문제가 아니라 토큰 문제라, 무엇을 해야 하는지 기록에 남는 게 중요하다.
+        if (Number(body.code) === -402) {
+            throw new Error(
+                '카톡 메시지 전송 동의 필요 — 토큰 재발급: 동의 화면에서 [카카오톡 메시지 전송] 을 ' +
+                    '반드시 체크하고 동의한 뒤 node scripts/kakao-token.js 로 다시 받아 ' +
+                    'agentSecrets/kakao 에 넣으세요. (docs/agent-setup.md 4단계)',
+            );
+        }
         throw new Error(`카카오 발송 실패 (${res.status}): ${JSON.stringify(body)}`);
     }
     return body;
