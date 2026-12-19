@@ -133,11 +133,11 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
     eq('오늘 수업 수(레슨만)', b.counts.lessons, 4);
     eq('오늘 개인일정 수', b.counts.personal, 1);
     eq('마스터/발성 레슨 수', [b.counts.master, b.counts.vocal], [1, 3]);
-    eq('첫 줄에 날짜·레슨 수', b.sections[0].title, '🎤 12/16(수) 오늘 수업 : 마스터 1, 발성 3');
+    eq('첫 줄은 날짜만', b.sections[0].title, '🎤 12/16(수) 오늘 수업');
     eq(
-        '칸별 목록 — 개인일정 먼저, 그 다음 레슨 시간순',
+        '칸별 목록 — 소제목에 레슨 수, 개인일정 먼저, 그 다음 레슨 시간순',
         sec(b, 'lessons'),
-        '[마스터] | - [개인] 18:00 헬스 | - 21:00 나학생 |  | [발성]' +
+        '마스터 (1) | - [개인] 18:00 헬스 | - 21:00 나학생 |  | 발성 (3)' +
             ' | - 13:00 가학생 (하프) | - 19:00 다학생 (30분) | - 22:00 다학생 (무료)',
     );
     // 이름은 학생 문서 것을 쓴다 (옛 라벨이 저장돼 있어도 화면처럼 깨끗하게)
@@ -148,8 +148,8 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
     });
     ok('저장된 옛 라벨 대신 학생 문서 이름', sec(b2, 'lessons').includes('가학생') && !sec(b2, 'lessons').includes('(30분)'));
     const b3 = buildBriefing({ today, students, schedules: [] });
-    eq('수업 없는 날은 칸마다 없음', sec(b3, 'lessons'), '[마스터] | - 없음 |  | [발성] | - 없음');
-    eq('첫 줄 숫자도 0', b3.sections[0].title, '🎤 12/16(수) 오늘 수업 : 마스터 0, 발성 0');
+    eq('수업 없는 날은 칸마다 없음', sec(b3, 'lessons'), '마스터 (0) | - 없음 |  | 발성 (0) | - 없음');
+    eq('첫 줄은 날짜만 (숫자 없음)', b3.sections[0].title, '🎤 12/16(수) 오늘 수업');
     eq('메시지는 항상 2건', b3.messages.length, 2);
     ok('2건째는 재등록·할일', b3.messages[1].startsWith('■ 재등록'));
 }
@@ -565,7 +565,7 @@ const warnOf = ({ today, students = [], schedules = [] }) => {
         payments: [],
         todos: [],
     });
-    ok('첫 줄에 날짜·요일', b.text.startsWith('🎤 12/16(수) 오늘 수업 : '));
+    ok('첫 줄에 날짜·요일', b.text.startsWith('🎤 12/16(수) 오늘 수업\n'));
     eq('섹션 세 덩어리', b.sections.map((s) => s.key), ['lessons', 'reregister', 'todos']);
     eq('짧은 날도 항상 2건', finalizeMessages(b.messages).length, 2);
 }

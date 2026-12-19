@@ -253,11 +253,12 @@ export function buildBriefing({
             ? `- ${s.time || '??:??'} ${nameOf(s)}${tagOf(s)}`
             : `- [개인] ${s.time || '??:??'} ${personalLabel(s)}${consultIds.has(s.id) ? '📝' : ''}`;
 
+    // 소제목은 '마스터 (3)' — 괄호 안은 **레슨 수만**(개인일정 제외).
     const gridBlock = (label, items) => {
         const personal = items.filter((s) => !isLesson(s)).sort(byTime);
         const lessons = items.filter(isLesson).sort(byTime);
         const rows = [...personal, ...lessons].map(lineOf);
-        return [`[${label}]`, ...(rows.length ? rows : ['- 없음'])];
+        return [`${label} (${lessons.length})`, ...(rows.length ? rows : ['- 없음'])];
     };
 
     const masterItems = todayItems.filter(isMasterSched);
@@ -265,7 +266,7 @@ export function buildBriefing({
     const masterLessons = masterItems.filter(isLesson).length;
     const vocalLessons = vocalItems.filter(isLesson).length;
     const lessonLines = [...gridBlock('마스터', masterItems), '', ...gridBlock('발성', vocalItems)];
-    const lessonTitle = `🎤 ${mmddDow(today)} 오늘 수업 : 마스터 ${masterLessons}, 발성 ${vocalLessons}`;
+    const lessonTitle = `🎤 ${mmddDow(today)} 오늘 수업`;
     const sections = [{ key: 'lessons', title: lessonTitle, lines: lessonLines }];
 
     // ── 2건째: 재등록 · 할일 ────────────────────────────────────
