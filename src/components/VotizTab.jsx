@@ -33,6 +33,11 @@ const formatNumber = (num) => {
     return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 };
 
+// 유튜브 수입은 **달러**다(지출은 원화). 소수 둘째 자리까지 적고,
+// ⚠️ 원화와 더하거나 빼지 않는다 — 환율을 임의로 정하면 틀린 숫자가 된다.
+const formatUSD = (num) =>
+    Number(num || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 const parseNumber = (str) => {
     if (!str) return 0;
     if (typeof str === 'number') return str;
@@ -241,7 +246,7 @@ export function VotizTab({ user }) {
             {[
                 { key: 'vt', label: '보이스튜닝', color: 'text-blue-600' },
                 { key: 'vz', label: '보티즈 (저작권 포함)', color: 'text-blue-600' },
-                { key: 'yt', label: '유튜브 (USD)', color: 'text-purple-600' },
+                { key: 'yt', label: '유튜브', color: 'text-purple-600' },
             ].map(({ key, label, color }) => (
                 <div key={key} className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -250,13 +255,32 @@ export function VotizTab({ user }) {
                             <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[9px] font-bold text-gray-500">총정산 포함X</span>
                         )}
                     </div>
-                    <div className={`text-lg md:text-xl font-extrabold mt-1 ${summary[key].profit >= 0 ? color : 'text-red-500'}`}>
-                        {formatNumber(summary[key].profit)}{key === 'yt' ? '' : '원'}
-                    </div>
-                    <div className="mt-2 pt-2 border-t border-gray-100 flex justify-between text-[11px] font-medium">
-                        <span className="text-blue-500">수입 +{formatNumber(summary[key].income)}</span>
-                        <span className="text-red-400">지출 -{formatNumber(summary[key].expense)}</span>
-                    </div>
+                    {key === 'yt' ? (
+                        // ⚠️ 유튜브는 **수입이 달러 · 지출이 원화**라 둘을 빼서 '순수익' 을 내지 않는다.
+                        //    예전에는 $183.02 − ₩20,817 을 통화 구분 없이 빼서 -20,633.98 로 보여줬다.
+                        //    집계(sumBy)는 그대로 두고 **표시만** 수입·지출 두 숫자로 나눴다.
+                        // 카드 폭이 좁아 두 숫자를 가로로 두면 잘린다 → 위아래 두 줄.
+                        <div className="mt-1 space-y-0.5">
+                            <div className="flex items-baseline justify-between gap-2">
+                                <span className="shrink-0 text-[11px] font-bold text-gray-400">수입</span>
+                                <span className="truncate text-base md:text-lg font-extrabold text-blue-600">${formatUSD(summary.yt.income)}</span>
+                            </div>
+                            <div className="flex items-baseline justify-between gap-2">
+                                <span className="shrink-0 text-[11px] font-bold text-gray-400">지출</span>
+                                <span className="truncate text-base md:text-lg font-extrabold text-red-500">₩{formatNumber(summary.yt.expense)}</span>
+                            </div>
+                        </div>
+                    ) : (
+                        <>
+                            <div className={`text-lg md:text-xl font-extrabold mt-1 ${summary[key].profit >= 0 ? color : 'text-red-500'}`}>
+                                {formatNumber(summary[key].profit)}원
+                            </div>
+                            <div className="mt-2 pt-2 border-t border-gray-100 flex justify-between text-[11px] font-medium">
+                                <span className="text-blue-500">수입 +{formatNumber(summary[key].income)}</span>
+                                <span className="text-red-400">지출 -{formatNumber(summary[key].expense)}</span>
+                            </div>
+                        </>
+                    )}
                 </div>
             ))}
         </div>
@@ -1837,7 +1861,7 @@ function YoutubeSection({ user, transactions, allTransactions, refresh, isSummar
                                 <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-gray-400">{s.count}건</span>
                             </div>
                             <div className="mt-1 flex justify-between text-[11px] font-bold">
-                                <span className="text-blue-600">+${s.income.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                <span className="text-blue-600">+${formatUSD(s.income)}</span>
                                 <span className="text-red-500">-₩{formatNumber(s.expense)}</span>
                             </div>
                         </div>
