@@ -3248,6 +3248,62 @@ Netlify → Functions 목록에서 눈으로 볼 것.
 | 보안규칙 | **배포 안 함** — `firestore.rules` 가 main 과 **diff 0** |
 | 운영 백업 | **안 받음** — 데이터 구조 변경이 없다. 오늘 `backup/prod-2026-12-19-13-17-09.json` 이 있다 |
 
+### 2026-12-22 추가 (보티즈-정산 유튜브 채널 지정) — 개발DB 확인, 운영 배포 여부는 아래 참고
+
+유튜브 수익이 채널별로 들어오는데 한 덩어리로 쌓여 있어서, 내역마다 **채널**을 지정할 수 있게 했다.
+상단 카드 계산(`sumBy`/`summary`)·보티즈 곡별 계산·다른 하위 탭(보이스튜닝·보티즈·저작권·매니지먼트)은
+**한 줄도 안 건드렸다.** 바뀐 파일은 `VotizTab.jsx` 의 유튜브 영역 · 새 파일 2개 · `backup.js` 한 줄 ·
+`verify-rules-agent.js` 한 줄뿐이다.
+
+#### ⚠️ 유튜브 내역 저장 구조 (운영 실측 — 내역 1건)
+
+`acc_transactions/{id}` = `{ uid, date, memo, division: 'youtube', createdAt, amount, type, channelId }`
+
+- **`date` 는 'YYYY-MM' 월 단위**다(모달이 `<input type="month">`). 다른 분야처럼 일(日)이 없다.
+- **수입은 달러($) · 지출은 원화(₩)** 라 통화가 섞여 있다. 상단 카드도 그래서 유튜브만 '총정산 포함X'.
+- 유튜브 탭은 **분류(category)를 쓰지 않는다** — `votizCategories` 도, `totalAmount`/`vat` 도 안 쓴다
+  (저 두 필드는 보티즈 쪽만 쓴다. 상단 카드의 `totalAmount || amount` 는 유튜브에선 늘 `amount`).
+
+#### 확정된 규칙 — 다시 묻지 말 것
+
+- **채널 목록은 새 컬렉션 `youtubeChannels`** = `{ uid, name, order, hidden, createdAt }`.
+  규칙은 전부 **`src/domain/youtubeChannels.js`** 한 곳(순수 함수).
+- ⚠️ **`channelId` 가 없는 내역은 '기본 채널'로 본다.** 채널을 넣기 전에 등록한 내역에는 이 필드가 없다.
+  **기존 문서는 일괄 수정하지 않고**, 읽을 때 기본 채널로 간주해 표시·집계한다.
+  그래서 기본 채널 문서는 **고정 문서 ID `default`** 를 쓴다(`site_settings/*`·`mgmtSettings/votiz_category_map`
+  과 같은 방식). 유튜브 탭을 처음 열었을 때 채널이 0건이면 `youtubeChannels/default` 를 1건 만든다.
+- **기본 채널은 지우거나 숨길 수 없다** — 옛 내역이 돌아갈 곳이 없어지기 때문이다.
+  **내역이 있는 채널도 지울 수 없다(숨기기만).** 삭제 판정은 **기간 선택과 무관하게 전체 내역**으로 본다
+  (지금 보는 달에만 없다고 지우면 안 된다).
+- **새 등록 기본값은 마지막으로 고른 채널**(`localStorage['vt_yt_last_channel']`, 없거나 숨겨졌으면 기본 채널).
+  읽기 0회라 Firestore 에 안 적는다.
+- **채널별 합계는 수입($)·지출(₩)을 따로 적고 '순수익'을 내지 않는다** — 통화가 달라 빼면 틀린 숫자가 된다
+  (환율을 임의로 정할 수 없다). 기존 '연도별 모아보기' 도 원래 두 줄로 보여주고 있었다.
+  ⚠️ `channelSummaries` 가 돌려주는 줄에 `profit` 필드를 만들지 않는다(검증으로 고정).
+- **상단 카드의 유튜브 금액은 전체 합계 그대로**다. 채널 필터는 유튜브 탭 안의 목록·합계에만 걸린다.
+  채널별 합계를 전부 더하면 전체와 같다(검증으로 고정).
+- ⚠️ **채널 관리의 줄을 컴포넌트로 만들면 안 된다.** 렌더마다 새 타입이 되어 이름을 한 글자 칠 때마다
+  입력칸 포커스가 날아간다(2026-10-13 항목 관리와 같은 이유) → `renderChannelRow` **그리는 함수**로 뒀다.
+- 앱 백업 **보티즈(votiz) 묶음**(`VOTIZ_COLLECTIONS`)에 `youtubeChannels` 를 넣었다.
+
+#### 보안규칙 — 변경 없음
+
+`firestore.rules` 맨 아래 catch-all `match /{col}/{docId=**}` 가 **이름이 안 적힌 새 컬렉션도** 이미
+원장(허용 UID) 전용으로 막는다(2026-12-19 에 660/660 시뮬레이션으로 확인한 그 구조). 그래서 **규칙은
+한 줄도 안 고쳤다.** 대신 `scripts/verify-rules-agent.js` 의 `PATHS` 에 `youtubeChannels/default` 를
+넣어, 다음에 규칙을 고칠 때 이 컬렉션도 함께 대조되게 했다.
+
+#### 검증
+
+`npm run verify-youtube-channel` **33/33**(신규) — channelId 없음 = 기본 채널 / 필터 / 채널별 합계 /
+**채널별 합계의 총합 = 전체 합계**(상단 카드와 어긋나지 않는다) / 순수익 필드 없음 / 지우기 금지 조건 /
+정렬·순서·선택지.
+`npx eslint src/` 28개(기준선 그대로)·no-undef 0 · `npm run build` 통과 ·
+`verify-badge` · `verify-deposit` 18/18 · `verify-cycle-amount` 22/22 · `verify-cycle-cells` 15/15 ·
+`verify-free-extra` 33/33 · `verify-artist-settlement` 285/285 · `verify-briefing` 104/104 ·
+`verify-briefing-days` 1,095일 차이 0일 · `verify-rotation` **기준선과 동일**(재등록일 0건, 라벨 29/31건) ·
+`verify-transaction` · `verify-student-edit` 통과 · `verify-billing` **기존 차이 그대로**(전체 9 / 월정산 2).
+
 ### 다음 단계
 
 0. **8월 첫주: 전영림 재등록 버튼 관찰** (위 2026-07-31 항목) — 첫수업이 8/6보다 늦으면 버튼 잘못 뜸.

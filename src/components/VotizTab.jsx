@@ -21,6 +21,11 @@ import { backupVotiz, getLastBackup, BACKUP_KINDS } from '../utils/backup.js';
 import { formatWhen, isWithin24h } from '../utils/datetime.js';
 import { PROJECT_TYPES, PROJECT_TYPE_FILTERS, UNSET_TYPE, projectTypeOf, projectTypeInfo, isSaleProject } from '../constants/projectTypes.js';
 import { SongSaleInfo } from './SongSaleInfo.jsx';
+import {
+    DEFAULT_CHANNEL_ID, DEFAULT_CHANNEL_NAME, channelIdOf, isDefaultChannel,
+    sortChannels, visibleChannels, channelNameOf, filterByChannel, channelSummaries,
+    channelInUse, nextChannelOrder, reorderChannels,
+} from '../domain/youtubeChannels.js';
 
 // ──[ 1. 유틸리티 함수 ]──
 const formatNumber = (num) => {
@@ -283,7 +288,7 @@ export function VotizTab({ user }) {
           {activeTab === 'voicetuning' && <VoiceTuning user={user} transactions={filteredTransactions} refresh={fetchData} isSummaryMode={selectedYear === 'all'} categoryMap={votizCategories} />}
           {activeTab === 'votiz' && <Votiz user={user} projects={projects} filteredTransactions={filteredTransactions} allTransactions={transactions} refresh={fetchData} patchTransaction={patchTransaction} categories={votizCategories} subCats={productionSub} isSummaryMode={selectedMonth === 'all' || selectedYear === 'all'} onMonthClick={handleMonthClick} resetPeriod={resetPeriod} artistList={artistList} mgmtCats={mgmtCats} canLinkArtists={isOwner(user)} />}
           {activeTab === 'copyright' && <CopyrightSection user={user} transactions={filteredTransactions} refresh={fetchData} isSummaryMode={selectedYear === 'all'} />}
-          {activeTab === 'youtube' && <YoutubeSection user={user} transactions={filteredTransactions} refresh={fetchData} isSummaryMode={selectedYear === 'all'} />}
+          {activeTab === 'youtube' && <YoutubeSection user={user} transactions={filteredTransactions} allTransactions={transactions} refresh={fetchData} isSummaryMode={selectedYear === 'all'} />}
           {/* 매니지먼트에서 아티스트를 고치면 곡 연결 드롭다운(artistList)도 같이 맞춘다.
               둘 다 같은 목록이라 다시 읽지 않고 메모리에서만 넘겨받는다(추가 조회 0회). */}
           {activeTab === 'management' && isOwner(user) && (
@@ -1558,19 +1563,65 @@ function TransactionList({ list, showVat, onEdit, onDelete, isSummaryMode, onMon
 }
 
 // ──[ 9. 유튜브 (Youtube) 컴포넌트 추가 ]──
-function YoutubeSection({ user, transactions, refresh, isSummaryMode }) {
-  const [form, setForm] = useState({ date: '', income: '', expense: '', memo: '' });
+// 채널 지정 — 저장 구조와 'channelId 없음 = 기본 채널' 규칙은 domain/youtubeChannels.js 참고.
+const YT_LAST_CHANNEL_KEY = 'vt_yt_last_channel';   // 새 등록 기본값(마지막으로 고른 채널)
+
+const readLastChannel = () => {
+    try { return window.localStorage.getItem(YT_LAST_CHANNEL_KEY) || ''; } catch { return ''; }
+};
+const writeLastChannel = (id) => {
+    try { window.localStorage.setItem(YT_LAST_CHANNEL_KEY, id); } catch { /* 저장 못해도 기능엔 지장 없다 */ }
+};
+
+function YoutubeSection({ user, transactions, allTransactions, refresh, isSummaryMode }) {
+  const [form, setForm] = useState({ date: '', income: '', expense: '', memo: '', channelId: '' });
   const [editingId, setEditingId] = useState(null);
   const [expandedYear, setExpandedYear] = useState(null);
+
+  // 채널 목록 — 유튜브 탭을 열 때 1회만 읽는다(채널 수만큼이라 아주 작다).
+  const [channels, setChannels] = useState([]);
+  const [channelFilter, setChannelFilter] = useState('all');
+  const [showManager, setShowManager] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const snap = await getDocs(query(collection(db, 'youtubeChannels'), where('uid', '==', user.uid)));
+        let rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        // 처음 열었을 때 채널이 하나도 없으면 '기본 채널' 1개를 만든다.
+        // 문서 ID 를 'default' 로 고정해야 channelId 없는 옛 내역이 여기로 모인다.
+        if (rows.length === 0) {
+          const seed = { uid: user.uid, name: DEFAULT_CHANNEL_NAME, order: 0, hidden: false, createdAt: new Date().toISOString() };
+          await setDoc(doc(db, 'youtubeChannels', DEFAULT_CHANNEL_ID), seed);
+          rows = [{ id: DEFAULT_CHANNEL_ID, ...seed }];
+        }
+        if (alive) setChannels(rows);
+      } catch (e) {
+        console.warn('유튜브 채널 목록을 못 읽었습니다(채널 표시만 영향).', e && e.message);
+      }
+    };
+    load();
+    return () => { alive = false; };
+  }, [user]);
+
+  const pickable = visibleChannels(channels);
+  // 새 등록 기본값: 마지막으로 고른 채널 → 없거나 숨겨졌으면 기본 채널.
+  const defaultChannelId = useMemo(() => {
+    const last = readLastChannel();
+    if (last && pickable.some((c) => c.id === last)) return last;
+    return DEFAULT_CHANNEL_ID;
+  }, [channels]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const formChannelId = form.channelId || defaultChannelId;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if(!form.date) return alert("날짜를 입력해주세요.");
-    const numIncome = Number(form.income); 
-    const numExpense = parseNumber(form.expense); 
+    const numIncome = Number(form.income);
+    const numExpense = parseNumber(form.expense);
     if(!numIncome && !numExpense) return alert("금액을 입력해주세요.");
 
-    const baseData = { uid: user.uid, date: form.date, memo: form.memo, division: 'youtube', createdAt: new Date() };
+    const baseData = { uid: user.uid, date: form.date, memo: form.memo, division: 'youtube', channelId: formChannelId, createdAt: new Date() };
     const promises = [];
 
     if (editingId) {
@@ -1583,17 +1634,20 @@ function YoutubeSection({ user, transactions, refresh, isSummaryMode }) {
         if (numExpense) promises.push(addDoc(collection(db, "acc_transactions"), { ...baseData, amount: numExpense, type: 'expense' }));
         await Promise.all(promises);
     }
-    setForm({ date: '', income: '', expense: '', memo: '' }); refresh();
+    writeLastChannel(formChannelId);
+    setForm({ date: '', income: '', expense: '', memo: '', channelId: formChannelId }); refresh();
   };
 
   const handleDelete = async (id) => { if(window.confirm("삭제하시겠습니까?")) { await deleteDoc(doc(db, "acc_transactions", id)); refresh(); } };
-  
-  const handleEdit = (item) => { 
-      setForm({ date: item.date, income: item.type === 'income' ? item.amount.toString() : '', expense: item.type === 'expense' ? formatNumber(item.amount) : '', memo: item.memo }); 
-      setEditingId(item.id); window.scrollTo(0, 0); 
+
+  const handleEdit = (item) => {
+      setForm({ date: item.date, income: item.type === 'income' ? item.amount.toString() : '', expense: item.type === 'expense' ? formatNumber(item.amount) : '', memo: item.memo, channelId: channelIdOf(item) });
+      setEditingId(item.id); window.scrollTo(0, 0);
   };
-  
-  const list = transactions.filter(t => t.division === 'youtube').sort((a,b) => b.date.localeCompare(a.date));
+
+  const ytAll = transactions.filter(t => t.division === 'youtube');
+  const list = filterByChannel(ytAll, channelFilter).sort((a,b) => b.date.localeCompare(a.date));
+  const summaries = channelSummaries(ytAll, channels);
   const latestMonth = list[0]?.date; // 'YYYY-MM' (내림차순 첫 항목이 최신)
   const fmtMonth = (d) => (d ? `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월` : '');
   const totalIncome = list.filter(t=>t.type==='income').reduce((acc,cur)=>acc+cur.amount, 0);
@@ -1617,10 +1671,195 @@ function YoutubeSection({ user, transactions, refresh, isSummaryMode }) {
       setForm({ ...form, income: num });
   };
 
+  // ── 채널 관리 ──
+  // 삭제 판정은 **기간 선택과 무관하게 전체 내역**으로 본다(지금 보는 달에만 없다고 지우면 안 된다).
+  const ytEverything = (allTransactions || transactions).filter((t) => t.division === 'youtube');
+  const [chanNames, setChanNames] = useState({});   // 이름 입력 중인 값 (id → 글자)
+  const [chanAdd, setChanAdd] = useState('');
+  const [chanBusy, setChanBusy] = useState(false);
+
+  const patchChannel = (id, fields) =>
+      setChannels((prev) => prev.map((c) => (c.id === id ? { ...c, ...fields } : c)));
+
+  const addChannel = async () => {
+      const name = chanAdd.trim();
+      if (!name || chanBusy) return;
+      setChanBusy(true);
+      try {
+          const row = { uid: user.uid, name, order: nextChannelOrder(channels), hidden: false, createdAt: new Date().toISOString() };
+          const ref = await addDoc(collection(db, 'youtubeChannels'), row);
+          setChannels((prev) => [...prev, { id: ref.id, ...row }]);
+          setChanAdd('');
+      } catch (e) {
+          console.error('채널 추가 실패', e); alert('채널을 추가하지 못했습니다.');
+      } finally { setChanBusy(false); }
+  };
+
+  // 칸에서 빠져나오면 자동 저장. 이름이 비면 되돌린다.
+  const commitChannelName = async (c, raw) => {
+      const name = String(raw ?? '').trim();
+      setChanNames((prev) => { const next = { ...prev }; delete next[c.id]; return next; });
+      if (!name || name === (c.name || '')) return;
+      try {
+          await updateDoc(doc(db, 'youtubeChannels', c.id), { name });
+          patchChannel(c.id, { name });
+      } catch (e) {
+          console.error('채널 이름 저장 실패', e); alert('채널 이름을 저장하지 못했습니다.');
+      }
+  };
+
+  const moveChannel = async (id, dir) => {
+      if (chanBusy) return;
+      const changes = reorderChannels(channels, id, dir);
+      if (changes.length === 0) return;
+      setChanBusy(true);
+      try {
+          await Promise.all(changes.map((ch) => updateDoc(doc(db, 'youtubeChannels', ch.id), { order: ch.order })));
+          changes.forEach((ch) => patchChannel(ch.id, { order: ch.order }));
+      } catch (e) {
+          console.error('채널 순서 저장 실패', e); alert('순서를 바꾸지 못했습니다.');
+      } finally { setChanBusy(false); }
+  };
+
+  const toggleChannelHidden = async (c) => {
+      if (chanBusy || isDefaultChannel(c)) return;
+      const hidden = !c.hidden;
+      setChanBusy(true);
+      try {
+          await updateDoc(doc(db, 'youtubeChannels', c.id), { hidden });
+          patchChannel(c.id, { hidden });
+          if (hidden && channelFilter === c.id) setChannelFilter('all');
+      } catch (e) {
+          console.error('채널 숨김 저장 실패', e); alert('숨기기에 실패했습니다.');
+      } finally { setChanBusy(false); }
+  };
+
+  // 내역이 있는 채널은 지울 수 없다 — 숨기기만.
+  const removeChannel = async (c) => {
+      if (chanBusy) return;
+      if (isDefaultChannel(c)) return alert('기본 채널은 지울 수 없습니다. (채널을 안 고른 옛 내역이 여기로 모입니다)');
+      if (channelInUse(ytEverything, c.id)) return alert('이 채널로 등록된 내역이 있어 지울 수 없습니다.\n대신 숨기기를 쓰세요.');
+      if (!window.confirm(`'${c.name || '채널'}' 채널을 지웁니다.`)) return;
+      setChanBusy(true);
+      try {
+          await deleteDoc(doc(db, 'youtubeChannels', c.id));
+          setChannels((prev) => prev.filter((x) => x.id !== c.id));
+          if (channelFilter === c.id) setChannelFilter('all');
+      } catch (e) {
+          console.error('채널 삭제 실패', e); alert('채널을 지우지 못했습니다.');
+      } finally { setChanBusy(false); }
+  };
+
+  // ⚠️ 줄을 컴포넌트로 만들면 렌더마다 새 타입이 되어 이름을 한 글자 칠 때마다
+  //    입력칸 포커스가 날아간다(2026-10-13 항목 관리와 같은 이유) → 그리는 함수로 둔다.
+  const renderChannelRow = (c, idx, rows) => {
+      const used = channelInUse(ytEverything, c.id);
+      const isDefault = isDefaultChannel(c);
+      return (
+          <div key={c.id} className={`flex items-center gap-1 flex-wrap rounded-xl px-2 py-1.5 ${c.hidden ? 'bg-gray-100 opacity-60' : 'bg-gray-50 hover:bg-gray-100'}`}>
+              <input
+                  title={c.name || ''}
+                  className="min-w-0 w-full sm:w-auto sm:flex-1 sm:basis-40 truncate rounded-lg bg-transparent px-2 py-1 text-sm font-bold text-gray-700 outline-none focus:bg-white focus:ring-1 focus:ring-gray-300"
+                  value={chanNames[c.id] !== undefined ? chanNames[c.id] : (c.name || '')}
+                  onChange={(e) => setChanNames((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                  onBlur={(e) => commitChannelName(c, e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+              />
+              {isDefault && <span className="shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-600">기본</span>}
+              {c.hidden && <span className="shrink-0 rounded-full bg-gray-200 px-2 py-0.5 text-[10px] font-bold text-gray-500">숨김</span>}
+              <span className="shrink-0 text-[10px] font-medium text-gray-400">{used ? '내역 있음' : '내역 없음'}</span>
+              <button type="button" disabled={chanBusy || idx <= 0} onClick={() => moveChannel(c.id, 'up')}
+                  className="shrink-0 w-6 h-6 rounded-full text-xs text-gray-400 hover:bg-white hover:text-gray-700 disabled:opacity-30" title="위로">▲</button>
+              <button type="button" disabled={chanBusy || idx >= rows.length - 1} onClick={() => moveChannel(c.id, 'down')}
+                  className="shrink-0 w-6 h-6 rounded-full text-xs text-gray-400 hover:bg-white hover:text-gray-700 disabled:opacity-30" title="아래로">▼</button>
+              <button type="button" disabled={chanBusy || isDefault} onClick={() => toggleChannelHidden(c)}
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold text-gray-500 hover:bg-white disabled:opacity-30"
+                  title={isDefault ? '기본 채널은 숨길 수 없습니다' : ''}>
+                  {c.hidden ? '보이기' : '숨기기'}
+              </button>
+              <button type="button" disabled={chanBusy || isDefault || used} onClick={() => removeChannel(c)}
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold text-gray-300 hover:bg-white hover:text-red-500 disabled:opacity-30"
+                  title="내역이 없는 채널만 지울 수 있습니다">삭제</button>
+          </div>
+      );
+  };
+
+  const sortedChannels = sortChannels(channels);
+
   return (
+    <div className="space-y-5">
+    {/* 채널 필터 + 채널 관리 */}
+    <div className="rounded-2xl bg-white p-4 shadow-sm border border-gray-100 space-y-3">
+        <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-gray-400 mr-1">채널</span>
+            <button type="button" onClick={() => setChannelFilter('all')}
+                className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${channelFilter === 'all' ? 'bg-gray-900 text-white shadow-sm' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                전체
+            </button>
+            {sortedChannels.filter((c) => isDefaultChannel(c) || !c.hidden || channelInUse(ytEverything, c.id)).map((c) => (
+                <button key={c.id} type="button" onClick={() => setChannelFilter(c.id)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${channelFilter === c.id ? 'bg-gray-900 text-white shadow-sm' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                    {c.name || DEFAULT_CHANNEL_NAME}{c.hidden ? ' (숨김)' : ''}
+                </button>
+            ))}
+            <button type="button" onClick={() => setShowManager((v) => !v)}
+                className="ml-auto shrink-0 rounded-full bg-gray-800 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-gray-700 active:scale-95">
+                {showManager ? '채널 관리 닫기' : '채널 관리'}
+            </button>
+        </div>
+
+        {showManager && (
+            <div className="rounded-xl bg-white p-3 ring-1 ring-gray-200 space-y-1">
+                <p className="text-[11px] font-medium text-gray-400 mb-2">
+                    이름은 칸에서 빠져나오면 저장됩니다. 내역이 있는 채널은 지울 수 없고 숨기기만 됩니다.
+                </p>
+                {sortedChannels.map((c, i) => renderChannelRow(c, i, sortedChannels))}
+                <div className="flex gap-1 pt-2">
+                    <input className={inputClass + ' flex-1 py-2 text-sm'} placeholder="새 채널 이름"
+                        value={chanAdd}
+                        onChange={(e) => setChanAdd(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addChannel(); } }} />
+                    <button type="button" disabled={chanBusy} onClick={addChannel}
+                        className="shrink-0 rounded-full bg-gray-800 px-4 py-2 text-xs font-bold text-white hover:bg-gray-700 disabled:opacity-40">추가</button>
+                </div>
+            </div>
+        )}
+
+        {/* '전체' 일 때만 채널별 요약. 수입은 달러·지출은 원화라 순수익으로 합치지 않는다. */}
+        {channelFilter === 'all' && summaries.length > 0 && (
+            <div className="border-t border-gray-100 pt-3">
+                <div className="mb-2 text-[11px] font-bold text-gray-400">채널별 합계 (지금 조회 중인 기간) · 수입 $ / 지출 ₩ 는 통화가 달라 따로 봅니다</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {summaries.map((s) => (
+                        <div key={s.id} className="rounded-xl bg-gray-50 px-3 py-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-xs font-bold text-gray-700">{s.name}</span>
+                                <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-gray-400">{s.count}건</span>
+                            </div>
+                            <div className="mt-1 flex justify-between text-[11px] font-bold">
+                                <span className="text-blue-600">+${s.income.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                <span className="text-red-500">-₩{formatNumber(s.expense)}</span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        )}
+    </div>
+
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
       <form onSubmit={handleSubmit} className={`p-5 rounded-2xl shadow-sm border space-y-3 transition-colors ${editingId ? 'bg-red-50 border-red-200' : 'bg-white border-gray-100'}`}>
            <h3 className={`font-bold mb-2 ${editingId ? 'text-red-700' : 'text-gray-800'}`}>{editingId ? '✏️ 내역 수정' : '📝 유튜브 수익/지출 등록'}</h3>
+           <div>
+               <label className="text-xs font-bold text-gray-500 ml-1 mb-1 block">채널</label>
+               <select className={selectClass} value={formChannelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
+                   {pickable.map((c) => <option key={c.id} value={c.id}>{c.name || DEFAULT_CHANNEL_NAME}</option>)}
+                   {/* 숨긴 채널의 옛 내역을 수정할 때는 그 채널도 보여야 고르던 값이 안 날아간다 */}
+                   {!pickable.some((c) => c.id === formChannelId) && (
+                       <option value={formChannelId}>{channelNameOf(channels, formChannelId)}</option>
+                   )}
+               </select>
+           </div>
            <input type="month" required className={`${inputClass} font-bold text-gray-700`} value={form.date} onChange={e => setForm({...form, date: e.target.value})} />
            <div className="flex gap-2">
                <div className="flex-1">
@@ -1635,7 +1874,7 @@ function YoutubeSection({ user, transactions, refresh, isSummaryMode }) {
            <input type="text" placeholder="메모" className={inputClass} value={form.memo} onChange={e => setForm({...form, memo: e.target.value})} />
            <div className="flex gap-2">
                <button className={`flex-1 text-white py-3.5 rounded-xl font-bold transition ${editingId ? 'bg-red-600' : 'bg-gray-900 shadow-md hover:bg-gray-800'}`}>{editingId ? '수정 완료' : '등록'}</button>
-               {editingId && <button type="button" onClick={() => {setEditingId(null); setForm({ date: '', income: '', expense: '', memo: '' });}} className="px-4 bg-gray-200 rounded-xl font-bold text-gray-600">취소</button>}
+               {editingId && <button type="button" onClick={() => {setEditingId(null); setForm({ date: '', income: '', expense: '', memo: '', channelId: defaultChannelId });}} className="px-4 bg-gray-200 rounded-xl font-bold text-gray-600">취소</button>}
            </div>
       </form>
 
@@ -1669,7 +1908,7 @@ function YoutubeSection({ user, transactions, refresh, isSummaryMode }) {
                             </div>
                             {isOpen && (
                                 <div className="bg-gray-50 p-2 border-t border-gray-100">
-                                    <YoutubeMonthGroup yearList={yearList} refresh={refresh} onDelete={handleDelete} onEdit={handleEdit} />
+                                    <YoutubeMonthGroup yearList={yearList} refresh={refresh} onDelete={handleDelete} onEdit={handleEdit} channels={channels} />
                                 </div>
                             )}
                         </div>
@@ -1677,14 +1916,15 @@ function YoutubeSection({ user, transactions, refresh, isSummaryMode }) {
                 })}
             </div>
         ) : (
-            <YoutubeTransactionList list={list} onEdit={handleEdit} onDelete={handleDelete} />
+            <YoutubeTransactionList list={list} onEdit={handleEdit} onDelete={handleDelete} channels={channels} />
         )}
       </div>
+    </div>
     </div>
   );
 }
 
-function YoutubeMonthGroup({ yearList, refresh, onDelete, onEdit }) {
+function YoutubeMonthGroup({ yearList, refresh, onDelete, onEdit, channels }) {
     const groupedByMonth = yearList.reduce((acc, cur) => {
         const month = cur.date; 
         if (!acc[month]) acc[month] = [];
@@ -1718,6 +1958,7 @@ function YoutubeMonthGroup({ yearList, refresh, onDelete, onEdit }) {
                                     <div key={item.id} className="flex justify-between items-center bg-white p-3 rounded shadow-sm border border-gray-100">
                                         <div className="flex items-center gap-2">
                                             <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${item.type === 'income' ? 'bg-blue-100 text-blue-600' : 'bg-red-100 text-red-600'}`}>{item.type === 'income' ? '수입' : '지출'}</span>
+                                            <span className="text-[10px] font-bold text-gray-400">{channelNameOf(channels, channelIdOf(item))}</span>
                                             <span className="text-sm text-gray-700 font-medium">{item.memo || '내역 없음'}</span>
                                         </div>
                                         <div className="flex items-center gap-3">
@@ -1740,7 +1981,7 @@ function YoutubeMonthGroup({ yearList, refresh, onDelete, onEdit }) {
     );
 }
 
-function YoutubeTransactionList({ list, onEdit, onDelete }) {
+function YoutubeTransactionList({ list, onEdit, onDelete, channels }) {
   if (list.length === 0) return <div className="text-center text-gray-400 py-10 bg-white rounded-2xl border border-dashed border-gray-200 text-sm">내역이 없습니다.</div>;
 
   return (
@@ -1753,6 +1994,7 @@ function YoutubeTransactionList({ list, onEdit, onDelete }) {
                 <div className="flex items-center gap-2">
                     <span className="text-[10px] font-extrabold px-2 py-1 rounded-md tracking-wide bg-red-100 text-red-600">YT</span>
                     <span className="text-xs font-medium text-gray-400">{item.date}</span>
+                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-500">{channelNameOf(channels, channelIdOf(item))}</span>
                 </div>
                 <div className="flex gap-1">
                     <button onClick={() => onEdit(item)} className="p-1 text-gray-300 hover:text-blue-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4"><path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z" /></svg></button>

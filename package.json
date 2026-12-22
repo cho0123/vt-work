@@ -26,6 +26,7 @@
     "verify-briefing": "node scripts/verify-briefing.js",
     "verify-briefing-days": "node scripts/verify-briefing-days.js",
     "verify-rules-agent": "node scripts/verify-rules-agent.js",
+    "verify-youtube-channel": "node scripts/verify-youtube-channel.js",
     "briefing-preview": "node scripts/briefing-preview.js"
   },
   "dependencies": {

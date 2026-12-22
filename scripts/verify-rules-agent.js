@@ -75,6 +75,7 @@ const PATHS = [
     'acc_projects/p1/photos/ph1',
     'acc_transactions/t1',
     'acc_transactions/t1/photos/ph1',
+    'youtubeChannels/default',
     // 매니지먼트
     'artists/a1',
     'artistPrivate/a1',
