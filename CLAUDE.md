@@ -3391,7 +3391,7 @@ Netlify → Functions 목록에서 눈으로 볼 것.
 
 | | |
 |---|---|
-| 배포 커밋 | `5835163` (main 을 `8b2d44f` → `5835163` 로 **fast-forward**) |
+| 배포 커밋 | `626038b` 코드 + 문서 커밋 (main 을 `8b2d44f` 에서 **fast-forward**) |
 | 되돌릴 지점 | 태그 **`prod-before-yt-currency-deploy` = `8b2d44f`** |
 | 라이브 번들 | `index-DlTno13K.js` → **``index-Ct4CcUmf.js` (로컬 빌드와 **바이트까지 동일**)`** |
 | 보안규칙 | **배포 안 함** — `firestore.rules` 가 main 과 **diff 0** |
