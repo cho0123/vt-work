@@ -103,6 +103,7 @@ import { rotationStartsFor } from './domain/rotationStarts.js';
 import { cycleAmountsOf } from './domain/cycleAmount.js';
 import { reconcileExtraDeposit } from './domain/deposit.js';
 import { printStudentRecordPdf } from './utils/studentRecordDoc.js';
+import { printUnpaidListPdf } from './utils/unpaidListDoc.js';
 import { fixedScheduleOccursOn } from './domain/fixedRecurrence.js';
 // 날짜 표시·24시간 판정은 보티즈 탭도 같이 쓴다(utils/datetime.js 한 벌).
 import { formatWhen, isWithin24h } from './utils/datetime.js';
@@ -3624,12 +3625,69 @@ function App() {
      * 결제 완료 건의 '차액' 표시를 **설정이 바뀐 사이클에만** 띄우려고 쓴다.
      * (옛 할인·부분결제로 생긴 차액에는 안 띄운다)
      */
+    /** 그 재등록일(사이클 시작일)의 사이클 정보. 사이클 시작이 아니면 null. */
+    const cycleInfoFor = (student, targetDate) => {
+        if (!student || !targetDate) return null;
+        const map = cycleAmountCache.get(student.id);
+        if (!map) return null;
+        return map.get(String(targetDate).replace(/\./g, '-')) || null;
+    };
+
     const cycleMixedFor = (student, targetDate) => {
         if (!student || !targetDate) return false;
         const map = cycleAmountCache.get(student.id);
         if (!map) return false;
         const info = map.get(String(targetDate).replace(/\./g, '-'));
         return !!(info && info.changedMidCycle);
+    };
+
+    /**
+     * 미결제 내역 출력(보관용 PDF) — 지금 미결제 청구가 남아 있는 **모든 학생**.
+     *
+     * 금액은 화면(미결제 칩·전체 내역 줄·정산탭 미수금)과 **같은 사이클 단가 합**을 쓴다.
+     * 사이클 시작일이 아니면(월정산 청구 등) 저장값 그대로 — 칩과 판정이 같다.
+     * 추가 조회가 없다(학생 구독 + 이미 메모리에 있는 사이클 캐시만 쓴다).
+     * 연락처·계좌 등 개인정보는 넣지 않는다.
+     */
+    const handlePrintUnpaidList = () => {
+        const rows = [];
+        for (const st of students) {
+            const items = (st.unpaidList || []).filter((u) => u.targetDate);
+            if (items.length === 0) continue;
+
+            const mapped = items
+                .map((u) => {
+                    const date = String(u.targetDate).replace(/\./g, '-');
+                    const info = cycleInfoFor(st, u.targetDate);
+                    return {
+                        targetDate: date,
+                        // 사이클 시작이면 회차·사이클 크기, 아니면 청구 메모(월정산 등)
+                        cycle: info ? `R${info.index + 1} · ${info.size}회분` : u.memo || '-',
+                        amount: info ? info.amount : Number(u.amount || 0),
+                        daysPassed: getDaysPassed(date),
+                    };
+                })
+                .sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+
+            rows.push({
+                name: st.name,
+                oldest: mapped[0].targetDate,
+                items: mapped,
+                subtotal: mapped.reduce((acc, x) => acc + Number(x.amount || 0), 0),
+            });
+        }
+
+        if (rows.length === 0) {
+            alert('미결제 내역이 있는 학생이 없습니다.');
+            return;
+        }
+
+        // 가장 오래된 미결제가 있는 학생부터
+        rows.sort(
+            (a, b) => a.oldest.localeCompare(b.oldest) || String(a.name).localeCompare(String(b.name), 'ko')
+        );
+
+        printUnpaidListPdf({ students: rows, issueDate: formatDateLocal(new Date()) });
     };
 
     // 스케쥴 문서에 저장된 이름 대신 쓸 '학생 문서 이름' 찾기표.
@@ -4006,6 +4064,7 @@ function App() {
                             resetPaymentForm={resetPaymentForm}
                             paymentHistory={paymentHistory}
                             handlePrintStudentRecord={handlePrintStudentRecord}
+                            handlePrintUnpaidList={handlePrintUnpaidList}
                             historyPage={historyPage}
                             setHistoryPage={setHistoryPage}
                             historyPerPage={historyPerPage}

@@ -66,7 +66,7 @@ export function changedMidCycle(student, startDate, lastDate) {
  *                 연기 원본(reschedule*)처럼 회차에서 빠지는 것은 **넣지 말 것**
  *                 (회차 계산과 같은 목록이어야 사이클이 어긋나지 않는다).
  * @param student  단가(rates)·설정(schedule/scheduleHistory)을 가진 학생
- * @returns Map(사이클 시작일 'YYYY-MM-DD' -> { amount, lessonCount, size, remaining, planAmount, changedMidCycle })
+ * @returns Map(사이클 시작일 'YYYY-MM-DD' -> { amount, index, lessonCount, size, remaining, planAmount, changedMidCycle })
  *          amount = 들어 있는 수업들의 단가 합 + 아직 안 잡힌 남은 횟수 × 종류별 1회분
  */
 export function cycleAmountsOf(scheds, student) {
@@ -87,7 +87,7 @@ export function cycleAmountsOf(scheds, student) {
         else groups.set(index, [s]);
     }
 
-    for (const lessons of groups.values()) {
+    for (const [cycleIndex, lessons] of groups.entries()) {
         const start = lessons.reduce((m, s) => (s.date < m ? s.date : m), lessons[0].date);
         const last = lessons.reduce((m, s) => (s.date > m ? s.date : m), lessons[0].date);
         const u = planUnitsAt(student, start); // 사이클 크기·단가는 시작 시점 설정 기준
@@ -116,6 +116,8 @@ export function cycleAmountsOf(scheds, student) {
 
         out.set(start, {
             amount: Math.round(done + remM * u.unitM + remV * u.unitV),
+            // 회차 번호(R1 = 0). 표시용으로만 쓴다 — 금액 계산에는 안 들어간다.
+            index: cycleIndex,
             lessonCount: lessons.length,
             size: u.size,
             remaining: remainTotal,

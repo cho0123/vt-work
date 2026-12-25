@@ -86,6 +86,7 @@ export function StudentsTab({
     resetPaymentForm,
     paymentHistory,
     handlePrintStudentRecord,
+    handlePrintUnpaidList,
     historyPage,
     setHistoryPage,
     historyPerPage,
@@ -199,6 +200,17 @@ export function StudentsTab({
                                 </button>
                             ))}
                         </div>
+                        {/* 미결제가 남은 학생을 한 장에 모아 보관용 PDF 로 저장한다(화면과 같은 금액). */}
+                        {handlePrintUnpaidList && (
+                            <button
+                                onClick={handlePrintUnpaidList}
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition-all hover:bg-slate-700 active:scale-95"
+                                title="미결제가 남은 학생을 모아 PDF 로 저장합니다 (인쇄 창에서 'PDF로 저장')"
+                            >
+                                <FaFileAlt className="text-[10px]" />
+                                <span>미결제 내역 출력</span>
+                            </button>
+                        )}
                         <button
                             onClick={handlePaymentCheckDone}
                             disabled={paymentCheckBusy}
