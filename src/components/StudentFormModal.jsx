@@ -217,11 +217,11 @@ export function StudentFormModal({
                                 <div className="col-span-2 text-[10px] font-extrabold text-orange-400 uppercase">
                                     Master
                                 </div>
-                                <div className="col-span-2 text-[10px] font-extrabold text-blue-400 uppercase">
-                                    Vocal
+                                <div className="col-span-2 text-[10px] font-extrabold text-blue-400">
+                                    발성
                                 </div>
-                                <div className="col-span-2 text-[10px] font-extrabold text-cyan-400 uppercase">
-                                    Vocal(30)
+                                <div className="col-span-2 text-[10px] font-extrabold text-cyan-400">
+                                    발성(30)
                                 </div>
                             </div>
 
@@ -322,7 +322,7 @@ export function StudentFormModal({
                             </div>
                         </div>
                         <div>
-                            <label className="text-xs font-bold text-gray-400 mb-1.5 ml-2 block">Vocal 회당 단가</label>
+                            <label className="text-xs font-bold text-gray-400 mb-1.5 ml-2 block">발성 회당 단가</label>
                             <div className="relative">
                                 <input
                                     type="text"

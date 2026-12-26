@@ -173,7 +173,7 @@ export function StudentRotationInfo({ student, slotDate, slotId, onNameClick }) 
                 <span className="text-[11px] text-gray-400">
                     4주 기준 {reqM > 0 && `마스터 ${reqM}회`}
                     {reqM > 0 && reqV > 0 && ' · '}
-                    {reqV > 0 && `보컬 ${reqV}회`}
+                    {reqV > 0 && `발성 ${reqV}회`}
                 </span>
             </div>
 
@@ -184,7 +184,7 @@ export function StudentRotationInfo({ student, slotDate, slotId, onNameClick }) 
                     </div>
                 )}
                 {masterCycle && <CycleRow label="마스터" cycle={masterCycle} />}
-                {vocalCycle && <CycleRow label="보컬" cycle={vocalCycle} />}
+                {vocalCycle && <CycleRow label="발성" cycle={vocalCycle} />}
             </div>
 
             <div className="mt-2 flex items-center justify-between gap-2 border-t border-gray-100 pt-2">

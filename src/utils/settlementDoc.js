@@ -33,7 +33,7 @@ const esc = (s) =>
  *   periodStart  'YYYY-MM-DD' (그 달 1일)
  *   periodEnd    'YYYY-MM-DD' (그 달 말일)
  *   monthLabel   '2026-06' (파일명용)
- *   lessons      [{ date:'YYYY-MM-DD', type:'마스터'|'보컬'|'보컬(30)' }]
+ *   lessons      [{ date:'YYYY-MM-DD', type:'마스터'|'발성'|'발성(30)' }]
  *   breakdown    [{ label, unit, count, amount }]  단가별 내역
  *   total        총 요청금액(숫자)
  *   issueDate    'YYYY-MM-DD' 발행일

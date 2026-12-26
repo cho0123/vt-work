@@ -517,8 +517,8 @@ export function AttendanceTab({
                                                                                                 s,
                                                                                                 student
                                                                                             ) === 1
-                                                                                          ? '보컬'
-                                                                                          : '보컬(30)';
+                                                                                          ? '발성'
+                                                                                          : '발성(30)';
                                                                                     return { date: s.date, type };
                                                                                 });
                                                                             const breakdown = [];
@@ -540,14 +540,14 @@ export function AttendanceTab({
                                                                                 });
                                                                             if (cntV_Full > 0)
                                                                                 breakdown.push({
-                                                                                    label: '보컬',
+                                                                                    label: '발성',
                                                                                     unit: rateV_Base,
                                                                                     count: cntV_Full,
                                                                                     amount: rateV_Base * cntV_Full,
                                                                                 });
                                                                             if (cntV_Half > 0)
                                                                                 breakdown.push({
-                                                                                    label: '보컬(30)',
+                                                                                    label: '발성(30)',
                                                                                     unit: Math.round(rateV_Base * 0.5),
                                                                                     count: cntV_Half,
                                                                                     amount:

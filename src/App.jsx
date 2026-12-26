@@ -2171,7 +2171,7 @@ function App() {
             const fromGrid = moving.gridType || 'master';
             const toGrid = gridType || 'master';
             if (movingIsLesson && fromGrid !== toGrid) {
-                const gridName = (g) => (g === 'vocal' ? '보컬' : '마스터');
+                const gridName = (g) => (g === 'vocal' ? '발성' : '마스터');
                 alert(`${gridName(fromGrid)} 수업은 ${gridName(toGrid)} 칸으로 옮길 수 없습니다. 같은 ${gridName(fromGrid)} 칸으로 옮겨주세요.`);
                 return;
             }
@@ -2418,7 +2418,7 @@ function App() {
 
         const list = [...targets]
             .sort((a, b) => a.time.localeCompare(b.time))
-            .map((s) => `· ${s.time} ${studentNameOf(s)}${s.gridType === 'vocal' ? ' (보컬)' : ''}`)
+            .map((s) => `· ${s.time} ${studentNameOf(s)}${s.gridType === 'vocal' ? ' (발성)' : ''}`)
             .join('\n');
         if (!window.confirm(`${dateStr} 미처리 수업 ${targets.length}건을 완료 처리합니다:\n\n${list}\n\n계속할까요?`))
             return;

@@ -233,7 +233,7 @@ export function StudentHistoryModal({
                                                 const freeTitle = (x) =>
                                                     `무료 추가수업 (차감 없음) · ${
                                                         x.gridType === 'vocal' || (!x.gridType && x.vocalType)
-                                                            ? '보컬'
+                                                            ? '발성'
                                                             : '마스터'
                                                     }`;
 

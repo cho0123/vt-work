@@ -769,7 +769,7 @@ function BroughtForwardNotices({ items, gridType, onAcknowledge }) {
         .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     if (filtered.length === 0) return null;
 
-    const typeLabel = gridType === 'master' ? '마스터' : '보컬';
+    const typeLabel = gridType === 'master' ? '마스터' : '발성';
 
     return (
         <div className="flex flex-col gap-1">
