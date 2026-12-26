@@ -2,6 +2,8 @@ import { FaPlus, FaChevronLeft, FaCheckCircle, FaTimesCircle, FaCheck, FaClock }
 import { formatDateLocal, formatMonthDay, getStartOfWeek } from '../utils/date.js';
 import { getBadgeStyle } from '../utils/badgeStyle.js';
 import { isFreeExtra } from '../domain/freeExtra.js';
+import Min30Badge, { Master30Mark } from './Min30Badge.jsx';
+import { buildMasterCycleByDate, shownVocalCycle } from '../domain/sameDayCycle.js';
 import {
     computeRequirement,
     getRotationInfo,
@@ -30,7 +32,10 @@ export function StudentHistoryModal({
             {/* 상단 헤더 */}
             <div className="flex-none flex items-center justify-between p-4 md:p-6 border-b border-gray-100 bg-white shadow-sm">
                 <div className="flex items-center gap-4">
-                    <button onClick={closeStudentAttView} className="grid h-10 w-10 place-items-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700">
+                    <button
+                        onClick={closeStudentAttView}
+                        className="grid h-10 w-10 place-items-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                    >
                         <FaChevronLeft className="text-xl" />
                     </button>
                     <div>
@@ -105,6 +110,18 @@ export function StudentHistoryModal({
                             withSubIndex: true,
                         });
                     };
+
+                    /*
+                     * [표시 전용] 같은 날 마스터 수업의 사이클 — 보컬 칸 색·번호를 여기에 맞춘다.
+                     *
+                     * 마·보 회차는 각자 센다(설계). 그래서 마스터만 한 날이 쌓이면 보컬 번호가
+                     * 뒤처져, 같은 날 두 칸이 다른 색·번호로 보인다(배드빌런 서빈 17일·백대현 2일).
+                     * 화면에서만 맞추고 `getRotationInfo` 는 건드리지 않는다
+                     * — 수강 내역서·재등록 판단·사이클 금액·정산서는 그대로다.
+                     *
+                     * 무료 진행 수업은 회차에 안 들어가므로 기준으로도 쓰지 않고 맞추지도 않는다.
+                     */
+                    const masterCycleByDate = buildMasterCycleByDate(studentFullHistory, getLocalRotationInfo);
 
                     // 5. 재등록 버튼 날짜 계산 (로컬 데이터 사용)
                     const calculateLocalStarts = () => {
@@ -181,9 +198,11 @@ export function StudentHistoryModal({
                                                 //   2) 번호가 없는 옛 데이터만 날짜로 찾되, **같은 종류(마스터/보컬)** 이고
                                                 //      **아직 완료·결석이 아닌** 수업만 보정한다(실제로 한 수업은 안 덮는다).
                                                 const makeupSourceIds = new Set();
-                                                const makeupSourceKeys = new Set();   // `날짜|종류`
+                                                const makeupSourceKeys = new Set(); // `날짜|종류`
                                                 const kindOfSched = (x) =>
-                                                    x.gridType === 'vocal' || (!x.gridType && x.vocalType) ? 'vocal' : 'master';
+                                                    x.gridType === 'vocal' || (!x.gridType && x.vocalType)
+                                                        ? 'vocal'
+                                                        : 'master';
                                                 studentFullHistory.forEach((historyItem) => {
                                                     if (
                                                         historyItem.status === 'completed' &&
@@ -200,7 +219,9 @@ export function StudentHistoryModal({
                                                         );
                                                         if (match) {
                                                             const normalizedDate = `${match[1]}-${match[2]}-${match[3]}`;
-                                                            makeupSourceKeys.add(`${normalizedDate}|${kindOfSched(historyItem)}`);
+                                                            makeupSourceKeys.add(
+                                                                `${normalizedDate}|${kindOfSched(historyItem)}`
+                                                            );
                                                         }
                                                     }
                                                 });
@@ -211,7 +232,9 @@ export function StudentHistoryModal({
                                                     'bg-sky-50 border-dashed border-sky-500 border-[1.5px] text-sky-700 font-bold shadow-none';
                                                 const freeTitle = (x) =>
                                                     `무료 추가수업 (차감 없음) · ${
-                                                        x.gridType === 'vocal' || (!x.gridType && x.vocalType) ? '보컬' : '마스터'
+                                                        x.gridType === 'vocal' || (!x.gridType && x.vocalType)
+                                                            ? '보컬'
+                                                            : '마스터'
                                                     }`;
 
                                                 // 이 수업이 '보강 나간 원본' 인가.
@@ -308,7 +331,8 @@ export function StudentHistoryModal({
                                                                         // [FIX] Smart Link Logic
                                                                         // 1. 이미 다른 날짜에 보강 완료된 경우
                                                                         // 2. 미래 날짜 -> 그대로 두어 회색 유지
-                                                                        const isMakeupCompletedElsewhere = isMakeupSource(s);
+                                                                        const isMakeupCompletedElsewhere =
+                                                                            isMakeupSource(s);
 
                                                                         // 보강 완료된 날짜이거나, 보강 메모가 있는 Pending이면 'reschedule' 상태로 시각화
                                                                         const showAsReschedule =
@@ -407,6 +431,9 @@ export function StudentHistoryModal({
                                                                                         {rotationInfo.label}
                                                                                     </span>
                                                                                 )}
+                                                                                {String(s.masterType) === '30' && (
+                                                                                    <Master30Mark />
+                                                                                )}
                                                                                 <span className={statusColor}>
                                                                                     {icon}
                                                                                 </span>
@@ -421,11 +448,18 @@ export function StudentHistoryModal({
                                                             <div className="flex gap-1 justify-center flex-wrap min-h-[24px]">
                                                                 {completedV.length > 0 ? (
                                                                     completedV.map((s, idx) => {
-                                                                        const rotationInfo = getLocalRotationInfo(s.id);
+                                                                        const ownRotation = getLocalRotationInfo(s.id);
+                                                                        // 같은 날 마스터가 있으면 그 사이클로 맞춘다 (표시 전용)
+                                                                        const rotationInfo = shownVocalCycle(
+                                                                            s,
+                                                                            ownRotation,
+                                                                            masterCycleByDate
+                                                                        );
                                                                         const dateShort = formatMonthDay(s.date);
 
                                                                         // [FIX] Smart Link Logic (Vocal 동일 적용)
-                                                                        const isMakeupCompletedElsewhere = isMakeupSource(s);
+                                                                        const isMakeupCompletedElsewhere =
+                                                                            isMakeupSource(s);
 
                                                                         const showAsReschedule =
                                                                             isMakeupCompletedElsewhere ||
@@ -496,6 +530,9 @@ export function StudentHistoryModal({
                                                                                     <span className="absolute top-0 right-0 bg-black/10 text-[6px] px-0.5 rounded-bl-sm font-extrabold text-gray-700 opacity-50">
                                                                                         {rotationInfo.label}
                                                                                     </span>
+                                                                                )}
+                                                                                {String(s.vocalType) === '30' && (
+                                                                                    <Min30Badge variant="mini" />
                                                                                 )}
                                                                                 <span className={statusColor}>
                                                                                     {icon}

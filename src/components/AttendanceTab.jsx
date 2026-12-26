@@ -21,13 +21,9 @@ import {
     getMonthWeeksForView,
     shiftMonth,
 } from '../utils/date.js';
-import {
-    formatCurrency,
-    calculateBilledAmount,
-    vocalRateFactorFor,
-    masterRateFactor,
-} from '../utils/money.js';
+import { formatCurrency, calculateBilledAmount, vocalRateFactorFor, masterRateFactor } from '../utils/money.js';
 import { getBadgeStyle } from '../utils/badgeStyle.js';
+import Min30Badge, { Master30Mark } from './Min30Badge.jsx';
 import { isFreeExtra } from '../domain/freeExtra.js';
 import { downloadSettlementDoc, printSettlementPdf } from '../utils/settlementDoc.js';
 
@@ -494,185 +490,204 @@ export function AttendanceTab({
                                                                 </div>
 
                                                                 <div className="flex items-center gap-1.5">
-                                                                {/* 정산서 데이터 — 워드·PDF 두 버튼이 같은 내용을 쓴다 */}
-                                                                {(() => {
-                                                                    const buildSettlementData = () => {
-                                                                        const y = attMonth.getFullYear();
-                                                                        const mo = attMonth.getMonth();
-                                                                        const pad = (n) => String(n).padStart(2, '0');
-                                                                        const periodStart = `${y}-${pad(mo + 1)}-01`;
-                                                                        const periodEnd = `${y}-${pad(mo + 1)}-${pad(new Date(y, mo + 1, 0).getDate())}`;
-                                                                        const lessons = [...monthScheds]
-                                                                            .sort((a, b) => (a.date < b.date ? -1 : 1))
-                                                                            .map((s) => {
-                                                                                const isM =
-                                                                                    s.gridType === 'master' || !s.gridType;
-                                                                                const type = isM
-                                                                                    ? masterRateFactor(s.masterType) === 1
-                                                                                        ? '마스터'
-                                                                                        : '마스터(30)'
-                                                                                    : vocalRateFactorFor(s, student) === 1
-                                                                                      ? '보컬'
-                                                                                      : '보컬(30)';
-                                                                                return { date: s.date, type };
-                                                                            });
-                                                                        const breakdown = [];
-                                                                        if (cntM_Full > 0)
-                                                                            breakdown.push({
-                                                                                label: '마스터',
-                                                                                unit: rateM,
-                                                                                count: cntM_Full,
-                                                                                amount: rateM * cntM_Full,
-                                                                            });
-                                                                        if (cntM_Half > 0)
-                                                                            breakdown.push({
-                                                                                label: '마스터(30)',
-                                                                                unit: Math.round(rateM * 0.5),
-                                                                                count: cntM_Half,
-                                                                                amount: Math.round(rateM * 0.5) * cntM_Half,
-                                                                            });
-                                                                        if (cntV_Full > 0)
-                                                                            breakdown.push({
-                                                                                label: '보컬',
-                                                                                unit: rateV_Base,
-                                                                                count: cntV_Full,
-                                                                                amount: rateV_Base * cntV_Full,
-                                                                            });
-                                                                        if (cntV_Half > 0)
-                                                                            breakdown.push({
-                                                                                label: '보컬(30)',
-                                                                                unit: Math.round(rateV_Base * 0.5),
-                                                                                count: cntV_Half,
-                                                                                amount: Math.round(rateV_Base * 0.5) * cntV_Half,
-                                                                            });
-                                                                        return {
-                                                                            studentName: student.name,
-                                                                            clientName: student.clientName || '',
-                                                                            clientBizNo: student.clientBizNo || '',
-                                                                            periodStart,
-                                                                            periodEnd,
-                                                                            monthLabel: `${y}-${pad(mo + 1)}`,
-                                                                            lessons,
-                                                                            breakdown,
-                                                                            total: totalAmount,
-                                                                            issueDate: formatDateLocal(new Date()),
+                                                                    {/* 정산서 데이터 — 워드·PDF 두 버튼이 같은 내용을 쓴다 */}
+                                                                    {(() => {
+                                                                        const buildSettlementData = () => {
+                                                                            const y = attMonth.getFullYear();
+                                                                            const mo = attMonth.getMonth();
+                                                                            const pad = (n) =>
+                                                                                String(n).padStart(2, '0');
+                                                                            const periodStart = `${y}-${pad(mo + 1)}-01`;
+                                                                            const periodEnd = `${y}-${pad(mo + 1)}-${pad(new Date(y, mo + 1, 0).getDate())}`;
+                                                                            const lessons = [...monthScheds]
+                                                                                .sort((a, b) =>
+                                                                                    a.date < b.date ? -1 : 1
+                                                                                )
+                                                                                .map((s) => {
+                                                                                    const isM =
+                                                                                        s.gridType === 'master' ||
+                                                                                        !s.gridType;
+                                                                                    const type = isM
+                                                                                        ? masterRateFactor(
+                                                                                              s.masterType
+                                                                                          ) === 1
+                                                                                            ? '마스터'
+                                                                                            : '마스터(30)'
+                                                                                        : vocalRateFactorFor(
+                                                                                                s,
+                                                                                                student
+                                                                                            ) === 1
+                                                                                          ? '보컬'
+                                                                                          : '보컬(30)';
+                                                                                    return { date: s.date, type };
+                                                                                });
+                                                                            const breakdown = [];
+                                                                            if (cntM_Full > 0)
+                                                                                breakdown.push({
+                                                                                    label: '마스터',
+                                                                                    unit: rateM,
+                                                                                    count: cntM_Full,
+                                                                                    amount: rateM * cntM_Full,
+                                                                                });
+                                                                            if (cntM_Half > 0)
+                                                                                breakdown.push({
+                                                                                    label: '마스터(30)',
+                                                                                    unit: Math.round(rateM * 0.5),
+                                                                                    count: cntM_Half,
+                                                                                    amount:
+                                                                                        Math.round(rateM * 0.5) *
+                                                                                        cntM_Half,
+                                                                                });
+                                                                            if (cntV_Full > 0)
+                                                                                breakdown.push({
+                                                                                    label: '보컬',
+                                                                                    unit: rateV_Base,
+                                                                                    count: cntV_Full,
+                                                                                    amount: rateV_Base * cntV_Full,
+                                                                                });
+                                                                            if (cntV_Half > 0)
+                                                                                breakdown.push({
+                                                                                    label: '보컬(30)',
+                                                                                    unit: Math.round(rateV_Base * 0.5),
+                                                                                    count: cntV_Half,
+                                                                                    amount:
+                                                                                        Math.round(rateV_Base * 0.5) *
+                                                                                        cntV_Half,
+                                                                                });
+                                                                            return {
+                                                                                studentName: student.name,
+                                                                                clientName: student.clientName || '',
+                                                                                clientBizNo: student.clientBizNo || '',
+                                                                                periodStart,
+                                                                                periodEnd,
+                                                                                monthLabel: `${y}-${pad(mo + 1)}`,
+                                                                                lessons,
+                                                                                breakdown,
+                                                                                total: totalAmount,
+                                                                                issueDate: formatDateLocal(new Date()),
+                                                                            };
                                                                         };
-                                                                    };
 
-                                                                    return (
-                                                                        <>
-                                                                            {/* 거래처 전송용 — PDF 가 어디서든 열려서 기본 */}
-                                                                            <button
-                                                                                onClick={(e) => {
-                                                                                    e.stopPropagation();
-                                                                                    printSettlementPdf(buildSettlementData());
-                                                                                }}
-                                                                                className="flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm transition-colors hover:bg-blue-700"
-                                                                                title="이 달 정산서를 PDF 로 저장합니다 (인쇄 창에서 '대상'을 'PDF로 저장'으로)"
-                                                                            >
-                                                                                <FaFileInvoiceDollar className="text-[10px]" /> 정산서 PDF
-                                                                            </button>
-                                                                            {/* 워드는 편집이 필요할 때만 */}
-                                                                            <button
-                                                                                onClick={(e) => {
-                                                                                    e.stopPropagation();
-                                                                                    downloadSettlementDoc(buildSettlementData());
-                                                                                }}
-                                                                                className="flex items-center gap-1 rounded bg-gray-900 px-2 py-1 text-[10px] font-bold text-white shadow-sm transition-colors hover:bg-gray-700"
-                                                                                title="이 달 정산서를 워드 파일로 내려받습니다 (편집이 필요할 때만 — 받는 쪽에서 안 열릴 수 있습니다)"
-                                                                            >
-                                                                                <FaFileInvoiceDollar className="text-[10px]" /> 워드
-                                                                            </button>
-                                                                        </>
-                                                                    );
-                                                                })()}
-                                                                {/* [추가됨] 청구하기 버튼 */}
-                                                                {/* [수정됨] 이미 청구된 내역인지 확인 */}
-                                                                {(() => {
-                                                                    const isAlreadyBilled = (
-                                                                        student.unpaidList || []
-                                                                    ).some(
-                                                                        (unpaid) =>
-                                                                            unpaid.memo ===
-                                                                            `${targetYearMonth}월 월정산 청구`
-                                                                    );
-
-                                                                    // [FIX] 결제 여부 확인 (최종 개선버전: 타입/포맷 무관하게 비교)
-                                                                    const isPaidCompleted = settlementIncome.some(
-                                                                        (pay) => {
-                                                                            // 1. 학생 ID 비교 (문자열 변환)
-                                                                            if (
-                                                                                String(pay.studentId) !==
-                                                                                String(student.id)
-                                                                            )
-                                                                                return false;
-
-                                                                            // 2. 날짜 비교 완화 ([FIX] 년월 일치 여부, 구분자/자릿수 무관)
-                                                                            // targetYearMonth(2025.3 or 2025.03) -> "2025-03"으로 엄격하게 정규화
-                                                                            const [tYear, tMonth] =
-                                                                                targetYearMonth.split(/[.-]/);
-                                                                            const normTargetMonth = `${tYear}-${String(tMonth).padStart(2, '0')}`;
-
-                                                                            const payDateStr = pay.targetDate || '';
-                                                                            // pay.targetDate가 "2025.3.1"일 수도 있고 "2025-03-01"일 수도 있음 -> 정규화
-                                                                            const [pYear, pMonth] =
-                                                                                payDateStr.split(/[.-]/);
-                                                                            const normPayMonth = `${pYear}-${String(pMonth).padStart(2, '0')}`;
-
-                                                                            if (normPayMonth !== normTargetMonth)
-                                                                                return false;
-
-                                                                            // 3. 금액 비교 (모든 특수문자 제거 후 정수 변환)
-                                                                            // 1000원 단위 차이 무시하고 정확히 일치하는지
-                                                                            const payAmt = Number(
-                                                                                String(pay.amount || '0').replace(
-                                                                                    /[^0-9]/g,
-                                                                                    ''
-                                                                                )
-                                                                            );
-                                                                            const reqAmt = Number(
-                                                                                String(totalAmount || '0').replace(
-                                                                                    /[^0-9]/g,
-                                                                                    ''
-                                                                                )
-                                                                            );
-                                                                            return payAmt === reqAmt;
-                                                                        }
-                                                                    );
-
-                                                                    if (isPaidCompleted) {
                                                                         return (
-                                                                            <div className="flex items-center gap-1 px-2 py-1 bg-orange-100 text-orange-600 text-[10px] font-bold rounded shadow-sm border border-orange-200">
-                                                                                <FaCheckCircle className="text-[10px]" />{' '}
-                                                                                결제완료
-                                                                            </div>
+                                                                            <>
+                                                                                {/* 거래처 전송용 — PDF 가 어디서든 열려서 기본 */}
+                                                                                <button
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        printSettlementPdf(
+                                                                                            buildSettlementData()
+                                                                                        );
+                                                                                    }}
+                                                                                    className="flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[10px] font-bold text-white shadow-sm transition-colors hover:bg-blue-700"
+                                                                                    title="이 달 정산서를 PDF 로 저장합니다 (인쇄 창에서 '대상'을 'PDF로 저장'으로)"
+                                                                                >
+                                                                                    <FaFileInvoiceDollar className="text-[10px]" />{' '}
+                                                                                    정산서 PDF
+                                                                                </button>
+                                                                                {/* 워드는 편집이 필요할 때만 */}
+                                                                                <button
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        downloadSettlementDoc(
+                                                                                            buildSettlementData()
+                                                                                        );
+                                                                                    }}
+                                                                                    className="flex items-center gap-1 rounded bg-gray-900 px-2 py-1 text-[10px] font-bold text-white shadow-sm transition-colors hover:bg-gray-700"
+                                                                                    title="이 달 정산서를 워드 파일로 내려받습니다 (편집이 필요할 때만 — 받는 쪽에서 안 열릴 수 있습니다)"
+                                                                                >
+                                                                                    <FaFileInvoiceDollar className="text-[10px]" />{' '}
+                                                                                    워드
+                                                                                </button>
+                                                                            </>
                                                                         );
-                                                                    }
+                                                                    })()}
+                                                                    {/* [추가됨] 청구하기 버튼 */}
+                                                                    {/* [수정됨] 이미 청구된 내역인지 확인 */}
+                                                                    {(() => {
+                                                                        const isAlreadyBilled = (
+                                                                            student.unpaidList || []
+                                                                        ).some(
+                                                                            (unpaid) =>
+                                                                                unpaid.memo ===
+                                                                                `${targetYearMonth}월 월정산 청구`
+                                                                        );
 
-                                                                    return isAlreadyBilled ? (
-                                                                        /* 이미 청구된 경우: 비활성화 버튼 표시 */
-                                                                        <div className="flex items-center gap-1 px-2 py-1 bg-gray-200 text-gray-500 text-[10px] font-bold rounded shadow-sm">
-                                                                            <FaCheckCircle className="text-[10px]" />{' '}
-                                                                            청구됨
-                                                                        </div>
-                                                                    ) : (
-                                                                        /* 아직 청구 전인 경우: 활성화 버튼 표시 */
-                                                                        <button
-                                                                            onClick={(e) => {
-                                                                                e.stopPropagation();
-                                                                                handleMonthlySettlementRequest(
-                                                                                    student,
-                                                                                    totalAmount,
-                                                                                    targetYearMonth
+                                                                        // [FIX] 결제 여부 확인 (최종 개선버전: 타입/포맷 무관하게 비교)
+                                                                        const isPaidCompleted = settlementIncome.some(
+                                                                            (pay) => {
+                                                                                // 1. 학생 ID 비교 (문자열 변환)
+                                                                                if (
+                                                                                    String(pay.studentId) !==
+                                                                                    String(student.id)
+                                                                                )
+                                                                                    return false;
+
+                                                                                // 2. 날짜 비교 완화 ([FIX] 년월 일치 여부, 구분자/자릿수 무관)
+                                                                                // targetYearMonth(2025.3 or 2025.03) -> "2025-03"으로 엄격하게 정규화
+                                                                                const [tYear, tMonth] =
+                                                                                    targetYearMonth.split(/[.-]/);
+                                                                                const normTargetMonth = `${tYear}-${String(tMonth).padStart(2, '0')}`;
+
+                                                                                const payDateStr = pay.targetDate || '';
+                                                                                // pay.targetDate가 "2025.3.1"일 수도 있고 "2025-03-01"일 수도 있음 -> 정규화
+                                                                                const [pYear, pMonth] =
+                                                                                    payDateStr.split(/[.-]/);
+                                                                                const normPayMonth = `${pYear}-${String(pMonth).padStart(2, '0')}`;
+
+                                                                                if (normPayMonth !== normTargetMonth)
+                                                                                    return false;
+
+                                                                                // 3. 금액 비교 (모든 특수문자 제거 후 정수 변환)
+                                                                                // 1000원 단위 차이 무시하고 정확히 일치하는지
+                                                                                const payAmt = Number(
+                                                                                    String(pay.amount || '0').replace(
+                                                                                        /[^0-9]/g,
+                                                                                        ''
+                                                                                    )
                                                                                 );
-                                                                            }}
-                                                                            className="flex items-center gap-1 px-2 py-1 bg-blue-600 text-white text-[10px] font-bold rounded shadow-sm hover:bg-blue-700 transition-colors cursor-pointer"
-                                                                        >
-                                                                            <FaFileInvoiceDollar className="text-[10px]" />{' '}
-                                                                            청구하기
-                                                                        </button>
-                                                                    );
-                                                                })()}
+                                                                                const reqAmt = Number(
+                                                                                    String(totalAmount || '0').replace(
+                                                                                        /[^0-9]/g,
+                                                                                        ''
+                                                                                    )
+                                                                                );
+                                                                                return payAmt === reqAmt;
+                                                                            }
+                                                                        );
+
+                                                                        if (isPaidCompleted) {
+                                                                            return (
+                                                                                <div className="flex items-center gap-1 px-2 py-1 bg-orange-100 text-orange-600 text-[10px] font-bold rounded shadow-sm border border-orange-200">
+                                                                                    <FaCheckCircle className="text-[10px]" />{' '}
+                                                                                    결제완료
+                                                                                </div>
+                                                                            );
+                                                                        }
+
+                                                                        return isAlreadyBilled ? (
+                                                                            /* 이미 청구된 경우: 비활성화 버튼 표시 */
+                                                                            <div className="flex items-center gap-1 px-2 py-1 bg-gray-200 text-gray-500 text-[10px] font-bold rounded shadow-sm">
+                                                                                <FaCheckCircle className="text-[10px]" />{' '}
+                                                                                청구됨
+                                                                            </div>
+                                                                        ) : (
+                                                                            /* 아직 청구 전인 경우: 활성화 버튼 표시 */
+                                                                            <button
+                                                                                onClick={(e) => {
+                                                                                    e.stopPropagation();
+                                                                                    handleMonthlySettlementRequest(
+                                                                                        student,
+                                                                                        totalAmount,
+                                                                                        targetYearMonth
+                                                                                    );
+                                                                                }}
+                                                                                className="flex items-center gap-1 px-2 py-1 bg-blue-600 text-white text-[10px] font-bold rounded shadow-sm hover:bg-blue-700 transition-colors cursor-pointer"
+                                                                            >
+                                                                                <FaFileInvoiceDollar className="text-[10px]" />{' '}
+                                                                                청구하기
+                                                                            </button>
+                                                                        );
+                                                                    })()}
                                                                 </div>
                                                             </div>
                                                         </div>
@@ -977,6 +992,18 @@ export function AttendanceTab({
                                                                 {rotationInfo.label}
                                                             </span>
                                                         )}
+                                                        {/* 30분 수업 표시 — 전체 히스토리와 같은 모양 */}
+                                                        {sched &&
+                                                            String(sched.vocalType) === '30' &&
+                                                            (sched.gridType === 'vocal' ||
+                                                                (!sched.gridType && sched.vocalType)) && (
+                                                                <Min30Badge variant="mini" />
+                                                            )}
+                                                        {sched &&
+                                                            String(sched.masterType) === '30' &&
+                                                            (sched.gridType === 'master' ||
+                                                                (!sched.gridType && !sched.vocalType)) &&
+                                                            sched.category !== '상담' && <Master30Mark />}
 
                                                         <span className={statusColor}>{icon}</span>
                                                         <span>{content}</span>

@@ -1,19 +1,37 @@
-/**
- * 30분 수업을 나타내는 동그란 "30" 배지.
+/*
+ * 30분 수업 표시.
  *
- * 예전에는 시계 아이콘(FaClock)을 썼는데, 같은 화면에서 '보강 예정' 도 시계를 쓰고 있어
- * 뜻이 겹쳤다. 숫자 30 을 그대로 보여 주는 쪽이 직관적이라 바꿨다.
+ * 색은 src/index.css 의 `--vt-min30-*` 한 곳에서 정한다.
+ * 칸 왼쪽의 '시작 시간 30분' 배지(분홍 사각)와 한눈에 구분되도록 청록 원형을 쓴다.
  *
- * ⚠️ 칸 왼쪽의 분홍 사각 배지는 '시작 시간이 :30' 이라는 뜻으로 이것과 다른 것이다.
- *    그래서 모양(원형)·색(청록)을 둘 다 다르게 뒀다. 색은 index.css 의 :root 변수에 있다.
- *
- * 표시 전용이다 — 회차·금액 계산과는 무관하다.
+ *  cell — 스케쥴 화면, 학생 이름 뒤
+ *  mini — 전체 히스토리·출석부 칸의 왼쪽 위 모서리 (날짜·R번호를 안 가린다)
  */
-export default function Min30Badge({ className = '', title = '30분 수업' }) {
+const VARIANTS = {
+    cell: 'ml-1 h-[14px] w-[14px] text-[8px]',
+    mini: 'absolute top-0 left-0 h-[12px] w-[12px] text-[7px]',
+};
+
+export default function Min30Badge({ variant = 'cell', className = '', title = '30분 수업' }) {
     return (
         <span
             title={title}
-            className={`ml-1 inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center rounded-full border border-[var(--vt-min30-border)] bg-[var(--vt-min30-bg)] text-[8px] font-bold leading-none text-[color:var(--vt-min30-fg)] ${className}`}
+            className={`${VARIANTS[variant] || VARIANTS.cell} inline-flex shrink-0 items-center justify-center rounded-full border border-[var(--vt-min30-border)] bg-[var(--vt-min30-bg)] font-bold leading-none text-[color:var(--vt-min30-fg)] ${className}`}
+        >
+            30
+        </span>
+    );
+}
+
+/*
+ * 마스터 30분 — 보컬30(청록 원형)과 구분되게 모서리 글자로만 표시한다.
+ * 칸 배경의 사선(반값 수업 표시)은 그대로 둔다.
+ */
+export function Master30Mark({ title = '마스터 30분 수업' }) {
+    return (
+        <span
+            title={title}
+            className="absolute top-0 left-0 rounded-br-sm bg-black/20 px-0.5 text-[6px] font-extrabold leading-none text-gray-800"
         >
             30
         </span>
