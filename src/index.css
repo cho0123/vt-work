@@ -1,3 +1,14 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * 30분 수업 표시(동그란 "30" 배지) 색.
+ * 칸 왼쪽의 '시작 시간 30분' 배지(분홍)와 한눈에 구분되도록 청록 계열을 쓴다.
+ * 실제로 쓰는 곳은 src/components/Min30Badge.jsx 한 곳이다.
+ */
+:root {
+    --vt-min30-bg: #0e7490; /* cyan-700 */
+    --vt-min30-fg: #ffffff;
+    --vt-min30-border: #155e75; /* cyan-800 */
+}

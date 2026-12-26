@@ -10,6 +10,7 @@ import {
     FaClock,
 } from 'react-icons/fa';
 import { MemoInput } from './MemoInput.jsx';
+import Min30Badge from './Min30Badge.jsx';
 import { formatDateLocal, getStartOfWeek } from '../utils/date.js';
 import { getBadgeStyle } from '../utils/badgeStyle.js';
 import { fixedScheduleOccursOn, fixedOriginalDateOn } from '../domain/fixedRecurrence.js';
@@ -680,9 +681,9 @@ export function ScheduleTab({
                                                                             V
                                                                         </span>
                                                                     )}
-                                                                    {/* [NEW] V30 수업 아이콘 표시 */}
+                                                                    {/* 30분 수업 표시 — 예전 시계 아이콘(보강과 헷갈림)을 "30" 배지로 바꿨다 */}
                                                                     {isVocal && String(item.vocalType) === '30' && (
-                                                                        <FaClock className="text-blue-600 ml-1 inline text-[10px]" />
+                                                                        <Min30Badge />
                                                                     )}
                                                                     {!item.isGhost &&
                                                                         item.memo &&
