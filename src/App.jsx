@@ -102,6 +102,7 @@ import {
 import { rotationStartsFor } from './domain/rotationStarts.js';
 import { cycleAmountsOf } from './domain/cycleAmount.js';
 import { reconcileExtraDeposit } from './domain/deposit.js';
+import { buildMakeupIndex } from './domain/makeup.js';
 import { printStudentRecordPdf } from './utils/studentRecordDoc.js';
 import { printUnpaidListPdf } from './utils/unpaidListDoc.js';
 import { fixedScheduleOccursOn } from './domain/fixedRecurrence.js';
@@ -2639,7 +2640,15 @@ function App() {
                         : clickedMonthOfYear
                     : null,
             fixedStartDate: scheduleForm.isFixed ? selectedSlot.date || formatDateLocal(new Date()) : null,
-            relatedScheduleId: selectedMakeupId || null,
+            // 보강 연결은 '보강 대상' 을 고른 그 팝업에서만 생긴다(selectedMakeupId).
+            // ⚠️ 예전엔 그 외의 저장(완료 처리·메모 수정 등)에서 전부 null 로 덮어써서 연결이
+            //    끊겼다(운영 사본 실측: 보강 30건 전부 null). 이미 있던 값은 지키고, 새로 고른
+            //    경우에만 바꾼다.
+            relatedScheduleId:
+                selectedMakeupId ||
+                (selectedSlot.id && openedSchedule?.id === selectedSlot.id
+                    ? openedSchedule.relatedScheduleId || null
+                    : null),
         };
 
         if (scheduleTab === 'personal') {
@@ -2796,25 +2805,38 @@ function App() {
 
             // 보강 상태 복구 로직 (생략 - 기존과 동일)
             let targetId = scheduleData.relatedScheduleId;
-            if (!targetId && scheduleData.memo && scheduleData.memo.startsWith('보강(')) {
-                const match = scheduleData.memo.match(/보강\(([^)]+)\)/);
-                if (match) {
-                    const originalDate = match[1];
-                    const q = query(
-                        collection(db, 'schedules'),
-                        where('studentId', '==', scheduleData.studentId),
-                        where('date', '==', originalDate),
-                        where('status', '==', 'reschedule_assigned')
-                    );
-                    const snap = await getDocs(q);
-                    if (!snap.empty) targetId = snap.docs[0].id;
-                }
+            // 보강 메모에 적힌 원본 날짜 — 아래 '다른 보강이 남아 있는지' 판정에도 쓴다.
+            const memoMatch =
+                typeof scheduleData.memo === 'string' && scheduleData.memo.startsWith('보강(')
+                    ? scheduleData.memo.match(/보강\(([^)]+)\)/)
+                    : null;
+            const originalDateOfMakeup = memoMatch ? memoMatch[1] : null;
+            if (!targetId && originalDateOfMakeup) {
+                const q = query(
+                    collection(db, 'schedules'),
+                    where('studentId', '==', scheduleData.studentId),
+                    where('date', '==', originalDateOfMakeup),
+                    where('status', '==', 'reschedule_assigned')
+                );
+                const snap = await getDocs(q);
+                if (!snap.empty) targetId = snap.docs[0].id;
             }
             if (targetId) {
-                await updateDoc(doc(db, 'schedules', targetId), { status: 'reschedule' });
-                setHistorySchedules((prev) =>
-                    prev.map((h) => (h.id === targetId ? { ...h, status: 'reschedule' } : h))
-                );
+                // ⚠️ 그 결석에 **다른 보강이 아직 남아 있으면** 되돌리지 않는다.
+                //    예전엔 무조건 '보강 대기' 로 돌려놔서, 멀쩡히 잡아 둔(심지어 완료한) 보강이
+                //    있는데도 '보강 대상' 목록에 결석이 다시 떴다. 지우는 문서 자신은 제외한다
+                //    (onSnapshot 이 아직 안 돌았을 수 있다).
+                const stillHasMakeup = buildMakeupIndex(attSchedules, selectedSlot.id).has({
+                    id: targetId,
+                    studentId: scheduleData.studentId,
+                    date: originalDateOfMakeup,
+                });
+                if (!stillHasMakeup) {
+                    await updateDoc(doc(db, 'schedules', targetId), { status: 'reschedule' });
+                    setHistorySchedules((prev) =>
+                        prev.map((h) => (h.id === targetId ? { ...h, status: 'reschedule' } : h))
+                    );
+                }
             }
 
             if (scheduleData.studentId) {
@@ -2889,7 +2911,8 @@ function App() {
                 date: saveDate,
                 time: timeToSave,
                 dayOfWeek: selectedSlot.dayOfWeek,
-                relatedScheduleId: selectedMakeupId || null,
+                // 저장과 같은 이유로, 이동할 때도 이미 있던 보강 연결을 지우지 않는다.
+                relatedScheduleId: selectedMakeupId || movingSchedule.relatedScheduleId || null,
             };
 
             if (scheduleForm.studentId) {
@@ -4148,6 +4171,7 @@ function App() {
                     availableStudents={availableStudents}
                     students={students}
                     schedules={schedules}
+                    allSchedules={attSchedules}
                     historySchedules={historySchedules}
                     movingSchedule={movingSchedule}
                     setMovingSchedule={setMovingSchedule}

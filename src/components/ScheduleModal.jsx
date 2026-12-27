@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FaCheckCircle, FaTimesCircle, FaClock, FaPlus, FaTimes } from 'react-icons/fa';
 import { StudentRotationInfo } from './StudentRotationInfo.jsx';
 import { isConsultSchedule } from '../domain/consultation.js';
+import { buildMakeupIndex } from '../domain/makeup.js';
 
 /**
  * App.jsx 에서 그대로 옮긴 블록.
@@ -21,6 +22,7 @@ export function ScheduleModal({
     availableStudents,
     students,
     schedules,
+    allSchedules,
     historySchedules,
     movingSchedule,
     handleStartMove,
@@ -515,6 +517,13 @@ export function ScheduleModal({
                             </div>
 
                             {(() => {
+                                // 이미 보강이 잡혀 있는 결석은 목록에서 뺀다.
+                                // ⚠️ 예전엔 '보고 있는 주'(schedules)만 훑어서, 다른 주에 잡아 둔 보강을
+                                //    못 보고 계속 떠 있었다. 세션에 이미 올라와 있는 전체 스케쥴
+                                //    (allSchedules)로 판정한다 — 추가 조회 0회.
+                                const makeupIndex = buildMakeupIndex(
+                                    allSchedules && allSchedules.length ? allSchedules : schedules
+                                );
                                 const makeupList = historySchedules
                                     .filter((h) => h.status === 'reschedule' || h.status === 'reschedule_assigned')
                                     .reduce((acc, h) => {
@@ -530,11 +539,7 @@ export function ScheduleModal({
                                             })
                                         )
                                             return acc;
-                                        const expectedMemo = `보강(${h.date})`;
-                                        const alreadyAssigned = schedules.some(
-                                            (sch) => sch.studentId === h.studentId && sch.memo === expectedMemo
-                                        );
-                                        if (!alreadyAssigned) {
+                                        if (!makeupIndex.has(h)) {
                                             acc.push({ ...h, studentName: s.name });
                                         }
                                         return acc;
