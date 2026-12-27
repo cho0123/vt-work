@@ -673,14 +673,16 @@ export function ScheduleModal({
                         {/* 보조 액션 줄: 삭제 / 이동·멈춤 / 취소 (해당될 때만 표시) */}
                         {(selectedSlot.id || !!scheduleForm.isFixed) && (
                             <div className="flex gap-2">
-                                {/* 삭제 (ID가 있을 때만) */}
+                                {/* 삭제 (ID가 있을 때만)
+                                    고정 일정에서는 '삭제' 가 '이번 것만 빼기' 처럼 보여서 고정 전체를
+                                    날리는 일이 있었다. 글자만 '완전제거' 로 바꾼다(동작은 그대로). */}
                                 {selectedSlot.id && (
                                     <button
                                         onClick={handleScheduleDelete}
                                         disabled={isWeekLocked || isScheduleLocked}
                                         className="flex-1 rounded-xl bg-red-500 px-3 py-2 text-sm font-semibold text-white shadow-sm transition-all hover:bg-red-600 active:scale-95 disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:active:scale-100"
                                     >
-                                        삭제
+                                        {scheduleForm.isFixed ? '완전제거' : '삭제'}
                                     </button>
                                 )}
 

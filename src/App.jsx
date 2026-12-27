@@ -2738,11 +2738,12 @@ function App() {
     // [수정] 스케쥴 삭제 함수 (월정산 청구 내역 삭제 로직 추가)
     const handleScheduleDelete = async () => {
         if (isWeekLocked || isScheduleLocked) return;
-        if (
-            !selectedSlot.id ||
-            !window.confirm('일정을 삭제하시겠습니까?\n(관련된 미수금/월정산 청구 내역도 함께 정리됩니다.)')
-        )
-            return;
+        // 고정 일정에서는 이 버튼이 '완전제거' 다 — 이번 회차만 빼는 '취소' 와 헷갈리지 않게
+        // 확인창 문구도 따로 쓴다.
+        const confirmMsg = scheduleForm.isFixed
+            ? '고정 일정 전체가 앞으로 모두 사라집니다.\n이번 한 번만 빼려면 [취소] 를 누르세요.'
+            : '일정을 삭제하시겠습니까?\n(관련된 미수금/월정산 청구 내역도 함께 정리됩니다.)';
+        if (!selectedSlot.id || !window.confirm(confirmMsg)) return;
 
         try {
             const scheduleRef = doc(db, 'schedules', selectedSlot.id);
